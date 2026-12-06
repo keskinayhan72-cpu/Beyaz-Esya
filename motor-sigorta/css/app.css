@@ -203,6 +203,8 @@ input[type=checkbox],input[type=radio]{-webkit-appearance:auto;appearance:auto;w
 .chip.tamam,.chip.aktif{background:var(--ok-soft);color:var(--ok)}
 .chip.iptal{background:var(--bg2);color:var(--mute)}
 .chip.late{background:var(--red);color:#fff}
+.chip.kesim_bekliyor,.chip.talep{background:var(--cobalt-soft);color:var(--cobalt-ink)}
+.chip.red{background:light-dark(#fde5e2,#3d1512);color:var(--red)}
 .stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px;margin-bottom:16px}
 .stat div{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
 .stat b{display:block;font:700 26px "Space Grotesk",sans-serif}
@@ -312,6 +314,21 @@ dialog::backdrop{background:rgba(5,10,30,.45)}
 .earn-stats .stat{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:0}
 .earn-stats .stat b{font-size:22px}
 @media (max-width:420px){.earn-main .earn-tg{font-size:0;gap:0;padding:0 10px}.earn-main .earn-tg svg{width:20px;height:20px}}
+/* Ofiste kesim */
+.sent-box{display:flex;gap:12px;align-items:flex-start;text-align:left;background:var(--cobalt-soft);color:var(--ink);border-radius:16px;padding:14px 16px;margin-top:14px;font-size:14px}
+.sent-box>svg{width:24px;height:24px;flex:none;color:var(--cobalt-ink);margin-top:2px}
+.sent-box b:first-child{display:block;font-size:16px;margin-bottom:2px}
+.issue-card{border-color:color-mix(in srgb,var(--cobalt) 45%,var(--line))}
+.copybox{position:relative;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0 16px}
+.copybox pre{margin:0;white-space:pre-wrap;word-break:break-word;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;padding-right:96px}
+.copybox button{position:absolute;top:8px;right:8px;display:inline-flex;gap:6px;align-items:center}
+.copybox button svg{width:16px;height:16px}
+.pform{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.pform h3{margin:0 0 8px;font-size:16px}
+.pgrid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr);gap:10px}
+#ic-ok svg{width:18px;height:18px;margin-right:6px;vertical-align:-3px}
+.item.pend{border-color:color-mix(in srgb,var(--cobalt) 45%,var(--line))}
+@media (max-width:760px){.pgrid{grid-template-columns:minmax(0,1fr)}.copybox pre{padding-right:0;padding-top:34px}}
 @media (prefers-reduced-motion:reduce){#toast,.switch,.switch::before{transition:none}.spin{animation:none}}
 @media (max-width:560px){
   .grid{grid-template-columns:minmax(0,1fr)}

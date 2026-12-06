@@ -27,6 +27,8 @@
     eye: svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
     eyeOff: svg('<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
     coin: svg('<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2A3 3 0 0 0 12 8c-1.7 0-3 .9-3 2s1.3 1.7 3 2 3 .9 3 2-1.3 2-3 2a3 3 0 0 1-2.8-1.2M12 6v2M12 16v2"/>'),
+    send: svg('<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>'),
+    copy: svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>'),
     lock: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>')
   };
   const CANCEL_REASONS = ['Araç satışı iptal edildi', 'Müşteri vazgeçti', 'Hatalı düzenleme', 'Araç başka şirkette sigortalandı', 'Diğer'];
@@ -100,11 +102,18 @@
     const s = S.newState(), t = today(), ago = n => P.addDays(t, -n), yr = Number(t.slice(0, 4));
     s.sbm[V.makeTckn('371950264')] = 6;
     const at = (n, h) => new Date(`${ago(n)}T${pad2(h)}:${pad2((n * 7) % 60)}:00`).toISOString();
-    const mk = (n, u, ins, veh, products, sel) => S.issueSale(s, {
+    let polSeq = 4100;
+    const mk = (n, u, ins, veh, products, sel, pending) => {
+      const sl = S.issueSale(s, {
       insured: { idNo: ins[0], name: ins[1], phone: ins[2] },
       vehicle: { brand: veh[0], model: veh[1], year: yr, cc: veh[2], value: veh[3], vin: veh[4], engineNo: veh[5], usage: veh[6] || 'hususi', plateCode: S.dealer(s, S.user(s, u).dealerId).plateCode },
       products, ferdiKisi: 1, selection: sel || {}, card: { holder: ins[1], number: n % 2 ? '5555555555554444' : '4242424242424242', exp: '12/' + String(yr + 3).slice(2), cvv: '123', installments: 1 }, doc: { name: `proforma-${veh[4].slice(-6)}.pdf`, kind: 'proforma', thumb: '' }
-    }, u, ago(n), at(n, 10 + (n % 6)));
+      }, u, ago(n), at(n, 10 + (n % 6)));
+      if (pending) return sl;
+      const entries = {};
+      S.salePolicies(s, sl).forEach(p => { entries[p.id] = { insurerId: p.insurerId, no: `${p.insurerId}${yr}${++polSeq}`, gross: p.gross }; });
+      return S.completeIssue(s, sl.id, 'u1', entries, ago(n), at(n, 11 + (n % 6)));
+    };
     const same = { vin: { same: true }, engineNo: { same: true }, name: { same: true } };
 
     mk(38, 'u2', [V.makeTckn('284619375'), 'Mehmet Yılmaz', '05321234567'], ['Honda', 'PCX 125', 125, 162000, 'MLHJF8811R5100777', 'JF81E-5100777'], ['trafik', 'kasko']);
@@ -117,7 +126,8 @@
     const ferdi = S.salePolicies(s, s5).find(p => p.product === 'ferdi');
     S.cancelPolicy(s, ferdi.id, 'u1', ago(4), 'Müşteri vazgeçti', at(4, 14));
     mk(1, 'u2', [V.makeTckn('826193547'), 'Elif Aydın', '05336667788'], ['Vespa', 'Primavera 150', 155, 240000, 'ZAPMA1100S0123456', 'M73E-0123456'], ['trafik', 'kasko']);
-    mk(0, 'u3', [V.makeTckn('193746258'), 'Murat Koç', '05069998877'], ['Honda', 'CB 650R', 649, 520000, 'JH2RH0610SK000321', 'RH06E-000321'], ['trafik', 'kasko']);
+    mk(0, 'u3', [V.makeTckn('193746258'), 'Murat Koç', '05069998877'], ['Honda', 'CB 650R', 649, 520000, 'JH2RH0610SK000321', 'RH06E-000321'], ['trafik', 'kasko'], null, true);
+    mk(0, 'u2', [V.makeTckn('547281936'), 'Can Öztürk', '05358884422'], ['Yamaha', 'MT-07', 689, 455000, 'JYARM321000012345', 'M413E-012345'], ['trafik', 'kasko', 'ferdi'], null, true);
     return s;
   }
 
@@ -125,10 +135,10 @@
   function navItems() {
     const sales = S.visibleSales(state, meUser());
     if (isAgency()) {
-      const corr = sales.filter(x => x.status === 'duzeltme').length;
+      const corr = sales.filter(x => x.status === 'duzeltme' || x.status === 'kesim_bekliyor').length;
       return [['isler', 'İşler', corr], ['dosyalar', 'Dosyalar'], ['rapor', 'Rapor'], ['ayarlar', 'Ayarlar']];
     }
-    const waiting = sales.filter(x => x.status === 'plaka_bekliyor' || x.status === 'duzeltme').length;
+    const waiting = sales.filter(x => x.status === 'plaka_bekliyor' || x.status === 'duzeltme' || x.status === 'kesim_bekliyor').length;
     return [['yeni', 'Yeni poliçe'], ['policelerim', 'Poliçelerim', waiting]];
   }
 
@@ -202,7 +212,7 @@
   }
 
   function steps(n) {
-    const names = ['Fatura', 'Kontrol ve teklif', 'Poliçe'];
+    const names = ['Fatura', 'Teklif ve ödeme', 'Ofiste kesim'];
     return `<ol class="steps" aria-label="Adım ${n} / 3">${names.map((t, i) => `<li class="${i + 1 < n ? 'ok' : i + 1 === n ? 'on' : ''}"${i + 1 === n ? ' aria-current="step"' : ''}>${i + 1}. ${t}</li>`).join('')}</ol>`;
   }
 
@@ -582,7 +592,7 @@
         card = null;
         persist();
         draft.stage = 'done'; draft.saleId = sl.id;
-        toast('Ödeme onaylandı, poliçeler kesildi');
+        toast('Ödeme alındı, talep ofise iletildi');
         window.scrollTo(0, 0);
         render();
         return;
@@ -606,16 +616,33 @@
     return {
       html: `
       ${steps(3)}
-      <div class="done"><div class="tick">${ICON.check}</div><h1>Poliçeler kesildi</h1><p style="margin-top:6px">${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · ${esc(sl.vehicle.plateCode)} il kodu</p>
+      <div class="done"><div class="tick">${ICON.check}</div><h1>Ödeme alındı, poliçe ofise gönderildi</h1>
+        <p style="margin-top:6px">${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · ${esc(sl.vehicle.plateCode)} il kodu</p>
         ${sl.payment ? `<p class="paid-line">${ICON.card}<span>Ödeme alındı: ${esc(payText(sl.payment))}<small>${esc(sl.payment.ref)}</small></span></p>` : ''}
-        ${hideEarn ? '' : `<div class="earn-banner">${ICON.coin}<span>Bu satıştan kazancınız<b>${esc(moneyText(S.saleEarning(state, sl)))}</b></span></div>`}
-        <div class="items" style="margin-top:14px">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${esc(p.no)}</div>${hideEarn ? '' : `<div class="sub earn-sub">Kazancınız ${esc(moneyText(p.dealerCommission))}</div>`}</div><div class="act"><b class="money">${esc(moneyText(p.gross))}</b></div></div>`).join('')}</div>
-        <div class="row" style="margin-top:16px"><a class="btn" href="#belge-${esc(sl.id)}">Poliçeleri yazdır</a><button class="ghost" id="again">Yeni poliçe</button></div>
+        <div class="sent-box">${ICON.send}<span><b>Talep ${esc(sl.no)} ofiste</b>Ofis poliçeyi sigorta şirketinde keser. Poliçe numaraları gelince <b>Poliçelerim</b>'de görünür, belgeleri oradan yazdırırsınız.</span></div>
+        ${hideEarn ? '' : `<div class="earn-banner">${ICON.coin}<span>Bu satıştan tahmini kazancınız<b>${esc(moneyText(S.saleEarning(state, sl)))}</b></span></div>`}
+        <div class="items" style="margin-top:14px">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · teklif</div>${hideEarn ? '' : `<div class="sub earn-sub">Kazancınız ${esc(moneyText(p.dealerCommission))}</div>`}</div><div class="act"><b class="money">${esc(moneyText(p.gross))}</b>${chip(p.status)}</div></div>`).join('')}</div>
+        <div class="row" style="margin-top:16px"><a class="btn ghost" href="#dosya-${esc(sl.id)}">Dosyayı aç</a><button id="again">Yeni poliçe</button></div>
         <div style="margin-top:10px">${earnToggle()}</div>
       </div>
-      <div class="note"><b>Ruhsat gelince:</b> Poliçelerim'den bu dosyayı açıp plakayı girin; şasi no, motor no ve ad-soyadı ruhsatla karşılaştırın. Farklılık varsa acente düzeltir.</div>`,
+      <div class="note"><b>Sonraki adım:</b> Poliçe kesilince ruhsat gelene kadar beklenir. Ruhsat gelince Poliçelerim'den plakayı girin; şasi no, motor no ve ad-soyadı ruhsatla karşılaştırın.</div>`,
       bind() { document.getElementById('again').onclick = () => { draft = null; render(); }; bindEarnToggle(); }
     };
+  }
+
+  /* Ofisin şirket sistemine elle gireceği bilgiler (kart numarası yok: ödeme MotoSigortam'da alındı). */
+  function issueText(sl) {
+    const v = sl.vehicle, ins = sl.insured, pols = S.salePolicies(state, sl);
+    return [
+      `MotoSigortam kesim talebi ${sl.no} · ${dealerOf(sl.dealerId).name}`,
+      `Sigortalı: ${ins.name} (${ins.type === 'kurumsal' ? 'VKN' : 'TCKN'} ${ins.idNo}) · Tel ${phoneTr(ins.phone)}`,
+      `Araç: ${v.brand} ${v.model} · ${v.year} · ${v.cc} cc · ${P.USAGE[v.usage]}`,
+      `Şasi: ${v.vin} · Motor: ${v.engineNo}`,
+      `Plaka: ${v.plateCode} il kodu (sıfır araç, plaka sonra zeyilname)` + (v.value ? ` · Fatura bedeli: ${moneyText(v.value)}` : ''),
+      `Basamak: ${sl.basamak}` + (sl.doc ? ` · Belge: ${sl.doc.name}` : ''),
+      ...pols.map(p => `${prodName(p.product)}: ${p.insurerName} · teklif ${moneyText(p.gross)}` + (p.product === 'ferdi' ? ` · ${sl.ferdiKisi === 2 ? 'sürücü + yolcu' : 'sürücü'}` : '')),
+      sl.payment ? `Tahsilat: ${payText(sl.payment)} · ${sl.payment.ref} (müşteriden alındı)` : ''
+    ].filter(Boolean).join('\n');
   }
 
   /* =========================================================
@@ -671,7 +698,7 @@
   function viewSales() {
     const all = S.visibleSales(state, meUser());
     const needle = listQ.trim().toLocaleLowerCase('tr');
-    const tabs = [['bekleyen', 'Plaka bekleyen', x => x.status === 'plaka_bekliyor' || x.status === 'duzeltme'], ['tamam', 'Tamamlanan', x => x.status === 'tamam'], ['tumu', 'Tümü', () => true]];
+    const tabs = [['bekleyen', 'Bekleyen', x => x.status === 'kesim_bekliyor' || x.status === 'plaka_bekliyor' || x.status === 'duzeltme'], ['tamam', 'Tamamlanan', x => x.status === 'tamam'], ['tumu', 'Tümü', () => true]];
     const tabFn = (tabs.find(t => t[0] === listTab) || tabs[2])[2];
     const list = all.filter(x => tabFn(x) && (!listDealer || x.dealerId === listDealer)
       && (!needle || [x.no, x.insured.name, x.insured.idNo, x.vehicle.vin, x.vehicle.plate, x.vehicle.brand + ' ' + x.vehicle.model].join(' ').toLocaleLowerCase('tr').includes(needle)));
@@ -708,7 +735,8 @@
     const v = sl.vehicle, ins = sl.insured;
     const html = `
       <div class="head"><div><h1>${esc(ins.name)}</h1><p>${esc(sl.no)} · ${esc(dealerOf(sl.dealerId).name)} · ${esc(dateTr(localDay(sl.createdAt)))}</p></div>${chip(sl.status)}</div>
-      ${sl.note ? `<div class="note warn" style="margin-bottom:16px"><b>Acente düzeltmeyi geri çevirdi:</b> ${esc(sl.note)}</div>` : ''}
+      ${sl.note ? `<div class="note warn" style="margin-bottom:16px"><b>${sl.status === 'red' ? 'Ofis poliçeyi kesemedi' : 'Acente düzeltmeyi geri çevirdi'}:</b> ${esc(sl.note)}${sl.status === 'red' && sl.payment ? `<br>Müşteriye ${esc(moneyText(sl.payment.amount))} iade edilmeli (${esc(sl.payment.ref)}).` : ''}</div>` : ''}
+      ${sl.status === 'kesim_bekliyor' ? (agency ? issueCard(sl, pols) : `<div class="sent-box" style="margin-bottom:16px">${ICON.send}<span><b>Ofiste kesiliyor</b>Talep ${esc(dateTr(localDay(sl.requestedAt)))} tarihinde gönderildi. Ofis poliçeyi kesince numaralar burada görünür.</span></div>`) : ''}
       ${sl.status === 'plaka_bekliyor' ? `<a class="btn big" href="#ruhsat-${esc(sl.id)}" style="margin-bottom:16px">Ruhsat geldi, plakayı gir</a>` : ''}
       ${sl.status === 'duzeltme' ? `<div class="card" style="border-color:var(--red)"><h2>Düzeltme acentede</h2><p class="small muted">${esc(sl.correction.requestedBy)} ruhsatta farklılık bildirdi:</p>${corrDiff(sl.correction)}
         ${agency ? '<div class="row"><button id="c-ok">Onayla, zeyilname kes</button><button class="ghost" id="c-no">Geri çevir</button></div>' : '<p class="small">Acente onaylayınca zeyilname kesilir.</p>'}</div>` : ''}
@@ -719,10 +747,10 @@
       <div class="card"><h2>Sigortalı</h2><dl class="dl">
         <dt>${ins.type === 'kurumsal' ? 'Vergi no' : 'T.C. kimlik'}</dt><dd>${esc(ins.idNo)}</dd><dt>${ins.type === 'kurumsal' ? 'Unvan' : 'Ad soyad'}</dt><dd>${esc(ins.name)}</dd>
         <dt>Telefon</dt><dd class="nowrap">${esc(phoneTr(ins.phone))}</dd><dt>Basamak</dt><dd>${esc(sl.basamak)} · ${esc(sl.basamakSource)}</dd>${sl.payment ? `<dt>Ödeme</dt><dd>${esc(payText(sl.payment))}<br><span class="small muted">${esc(sl.payment.ref)}</span></dd>` : ''}</dl></div>
-      <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Poliçeler</h2><span class="spacer"></span><a class="btn ghost sm" href="#belge-${esc(sl.id)}">Yazdır</a></div>
-        <div class="items">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${esc(p.no)}</div>
+      <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Poliçeler</h2><span class="spacer"></span>${pols.some(p => p.no) ? `<a class="btn ghost sm" href="#belge-${esc(sl.id)}">Yazdır</a>` : ''}</div>
+        <div class="items">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${p.no ? esc(p.no) : 'numara bekleniyor'}</div>
           ${hideEarn ? '' : `<div class="sub earn-sub">${agency ? 'Bayi payı' : 'Kazancınız'} ${esc(moneyText(p.dealerCommission))}${p.cancel ? ` · iptal kesintisi ${esc(moneyText(p.cancel.dealerCommissionReturn))}` : ''}</div>`}
-          <div class="sub">${esc(dateTr(p.start))} – ${esc(dateTr(p.end))}${p.cancel ? ` · iptal ${esc(dateTr(p.cancel.date))}, iade ${esc(moneyText(p.cancel.refund))}` : ''}</div></div>
+          <div class="sub">${p.start ? `${esc(dateTr(p.start))} – ${esc(dateTr(p.end))}` : 'Teklif fiyatı; ofis kesince kesinleşir'}${p.cancel ? ` · iptal ${esc(dateTr(p.cancel.date))}, iade ${esc(moneyText(p.cancel.refund))}` : ''}</div></div>
           <div class="act"><b class="money">${esc(moneyText(p.gross))}</b>${chip(p.status)}${agency && p.status === 'aktif' ? `<button class="ghost sm" data-cancel="${esc(p.id)}">İptal</button>` : ''}</div></div>`).join('')}</div></div>
       ${sl.endorsements.length ? `<div class="card"><h2>Zeyilnameler</h2>${sl.endorsements.map(z => `<p><b>${z.no}. ${esc(z.type)}</b> <span class="small muted">${esc(dateTr(localDay(z.at)))} · ${esc(z.by)} · tüm poliçelere işlendi</span></p><ul class="diff" style="margin:6px 0 12px;padding-left:18px">${z.changes.map(c => `<li>${esc(c.label)}: <s>${esc(c.old)}</s> → <ins>${esc(c.value)}</ins></li>`).join('')}</ul>`).join('')}</div>` : ''}
       ${sl.doc ? `<div class="card"><h2>Fatura</h2><p class="small">${esc(sl.doc.name)}${sl.doc.kind ? ' · ' + esc(sl.doc.kind) : ''}</p>${sl.doc.thumb ? `<details><summary class="small" style="cursor:pointer">Göster</summary><img class="photo" style="margin-top:8px" src="${esc(sl.doc.thumb)}" alt="Fatura"></details>` : ''}</div>` : ''}`;
@@ -735,7 +763,54 @@
           if (f) act(() => S.resolveCorrection(state, sl.id, me, false, f.rj.value, nowIso()), 'Geri çevrildi');
         };
         view.querySelectorAll('[data-cancel]').forEach(b => { b.onclick = () => cancelDialog(S.policy(state, b.dataset.cancel)); });
+        bindIssueCard(sl);
       }
+    };
+  }
+
+  /* Ofis: talebi şirket sisteminde elle kesip sonucu girer. */
+  function issueCard(sl, pols) {
+    const ins = state.tariff.insurers;
+    return `<div class="card issue-card" id="issue-card"><div class="sec">${ICON.send}<h2>Kesim talebi</h2><span class="spacer"></span><span class="small muted">${esc(dateTr(localDay(sl.requestedAt)))} · ${esc(dealerOf(sl.dealerId).name)}</span></div>
+      <p class="small muted">1. Bilgileri kopyalayıp sigorta şirketinin sisteminde poliçeyi kesin. 2. Şirketin verdiği poliçe numarasını ve kesilen primi aşağıya yazın.</p>
+      <div class="copybox"><pre id="itext">${esc(issueText(sl))}</pre><button type="button" class="ghost sm" id="icopy">${ICON.copy}Kopyala</button></div>
+      ${pols.filter(p => p.status === 'talep').map(p => `<div class="pform" data-p="${esc(p.id)}"><h3>${esc(prodName(p.product))} <span class="small muted">teklif ${esc(p.insurerName)} · ${esc(moneyText(p.gross))}</span></h3>
+        <div class="pgrid">
+          <div class="f" data-f="${esc(p.id)}.insurerId"><label>Şirket</label><select data-k="insurerId">${ins.map(i => `<option value="${esc(i.id)}"${i.id === p.insurerId ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select><div class="err"></div></div>
+          <div class="f" data-f="${esc(p.id)}.no"><label>Poliçe no</label><input data-k="no" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Şirketin verdiği no"><div class="err"></div></div>
+          <div class="f" data-f="${esc(p.id)}.gross"><label>Brüt prim (TL)</label><input data-k="gross" inputmode="decimal" value="${esc(Number(p.gross).toFixed(2).replace('.', ','))}"><div class="err"></div></div>
+        </div></div>`).join('')}
+      <div class="row" style="margin-top:6px"><button id="ic-ok">${ICON.check}Kesildi, kaydet</button><button class="ghost" id="ic-no">Kesilemedi</button></div>
+    </div>`;
+  }
+
+  function bindIssueCard(sl) {
+    const card = document.getElementById('issue-card');
+    if (!card) return;
+    document.getElementById('icopy').onclick = async () => {
+      const txt = document.getElementById('itext').textContent;
+      try { await navigator.clipboard.writeText(txt); toast('Bilgiler kopyalandı'); }
+      catch (e) { const r = document.createRange(); r.selectNodeContents(document.getElementById('itext')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Metin seçildi, kopyalayın'); }
+    };
+    card.querySelectorAll('input,select').forEach(i => i.addEventListener('input', () => { const f = i.closest('.f'); f.classList.remove('bad'); f.querySelector('.err').textContent = ''; }));
+    document.getElementById('ic-ok').onclick = () => {
+      const entries = {};
+      card.querySelectorAll('[data-p]').forEach(pf => {
+        const g = k => pf.querySelector(`[data-k="${k}"]`).value;
+        entries[pf.dataset.p] = { insurerId: g('insurerId'), no: g('no'), gross: I.parseAmount(g('gross')) };
+      });
+      try {
+        S.completeIssue(state, sl.id, me, entries, today(), nowIso());
+        persist(); toast('Poliçe kesildi, bayiye bildirildi'); render();
+      } catch (e) {
+        if (!e.fields) return toast(e.message, true);
+        card.querySelectorAll('.f').forEach(f => { const m = e.fields[f.dataset.f]; f.classList.toggle('bad', !!m); f.querySelector('.err').textContent = m || ''; });
+        const first = card.querySelector('.f.bad input, .f.bad select'); if (first) first.focus();
+      }
+    };
+    document.getElementById('ic-no').onclick = async () => {
+      const f = await ask({ title: 'Poliçe kesilemedi mi?', body: `<label for="rn">Neden (bayiye görünür)</label><textarea id="rn" name="rn" rows="3" placeholder="Ör. şirket riski kabul etmedi"></textarea>${sl.payment ? `<p class="small" style="margin-top:10px">Müşteriden alınan <b>${esc(moneyText(sl.payment.amount))}</b> iade edilmeli.</p>` : ''}`, ok: 'Kesilemedi olarak kapat', danger: true, validate: f => f.rn.value.trim() ? '' : 'Neden yazın' });
+      if (f) act(() => S.rejectIssue(state, sl.id, me, f.rn.value, nowIso()), 'Talep kapatıldı');
     };
   }
 
@@ -825,7 +900,9 @@
       kasko: `Fatura bedeli ${moneyText(v.value)} üzerinden çarpma, çalınma, yanma ve doğal afet teminatları.`,
       ferdi: `Vefat ve sürekli sakatlık, kişi başı ${moneyText(state.tariff.ferdi.teminat)}; ${sl.ferdiKisi === 2 ? 'sürücü ve bir yolcu' : 'sürücü'}.`
     }[p.product]);
-    const docs = S.salePolicies(state, sl).map(p => `
+    const issuedPols = S.salePolicies(state, sl).filter(p => p.no);
+    if (!issuedPols.length) return `<div class="card empty"><p>Poliçe henüz kesilmedi; ofis kesince yazdırabilirsiniz.</p><a class="btn ghost" href="#dosya-${esc(sl.id)}">Dosyaya dön</a></div>`;
+    const docs = issuedPols.map(p => `
       <article class="doc"><div class="doc-top"><div><h1>${esc(prodName(p.product))} poliçesi</h1><div>${esc(p.no)} · ${esc(p.insurerName)}</div></div>
         <div style="text-align:right;font-size:13px"><b>MotoSigortam Demo Acentesi</b><br>Örnek belge, geçerli değildir</div></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:14px 24px">
@@ -846,15 +923,29 @@
   /* =========================================================
      ACENTE
      ========================================================= */
+  function timeAgo(iso) {
+    const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+    if (m < 1) return 'şimdi';
+    if (m < 60) return `${m} dk önce`;
+    if (m < 60 * 24) return `${Math.round(m / 60)} saat önce`;
+    return `${Math.round(m / 1440)} gün önce`;
+  }
+
   function viewWork() {
     const t = today(), all = state.sales;
     const corr = all.filter(x => x.status === 'duzeltme');
+    const pend = S.pendingIssues(state, meUser());
     const late = all.filter(x => x.status === 'plaka_bekliyor' && S.daysWaiting(x, t) > S.PLATE_LATE_DAYS);
     const waiting = all.filter(x => x.status === 'plaka_bekliyor').length;
-    const monthPols = state.policies.filter(p => localDay(p.issuedAt).slice(0, 7) === t.slice(0, 7));
+    const monthPols = state.policies.filter(p => p.issuedAt && p.status !== 'red' && localDay(p.issuedAt).slice(0, 7) === t.slice(0, 7));
     const html = `
       <div class="head"><div><h1>İşler</h1><p>Bu ay ${monthPols.length} poliçe kesildi · ${waiting} dosyada plaka bekleniyor</p></div></div>
-      <h2 style="margin-bottom:10px">Düzeltme bekleyen (${corr.length})</h2>
+      <h2 style="margin-bottom:10px">Kesilecek poliçeler (${pend.length})</h2>
+      ${pend.length ? `<div class="items">${pend.map(sl => `<div class="item pend" data-go="dosya-${esc(sl.id)}" style="cursor:pointer">
+        <div><b>${esc(sl.insured.name)}</b><div class="sub">${esc(dealerOf(sl.dealerId).name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)}</div>
+          <div class="sub">${S.salePolicies(state, sl).map(p => esc(prodName(p.product))).join(' + ')} · ${money(S.saleTotal(state, sl))} · ${esc(timeAgo(sl.requestedAt))}</div></div>
+        <div class="act">${chip('kesim_bekliyor', 'Ödendi, kesilecek')}<a class="btn sm" href="#dosya-${esc(sl.id)}">Kes</a></div></div>`).join('')}</div>` : '<div class="card empty">Kesilecek poliçe yok.</div>'}
+      <h2 style="margin:22px 0 10px">Düzeltme bekleyen (${corr.length})</h2>
       ${corr.length ? corr.map(sl => `<div class="card"><div class="row"><b style="font-size:17px">${esc(sl.insured.name)}</b><span class="muted small">${esc(dealerOf(sl.dealerId).name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)}</span></div>
         ${corrDiff(sl.correction)}
         <div class="row"><button data-ok="${esc(sl.id)}">Onayla, zeyilname kes</button><a class="btn ghost" href="#dosya-${esc(sl.id)}">Dosyayı aç</a></div></div>`).join('') : '<div class="card empty">Bekleyen düzeltme yok.</div>'}

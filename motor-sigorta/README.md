@@ -31,10 +31,21 @@ Testler (Node 20+): `npm test`
    kimliğinden sorgulanır (demoda taklit edilir: kayıt yoksa 4. basamak).
 3. **Ödeme al ve poliçeyi kes** — Düğmeye basınca ödeme penceresi açılır; müşteri kart üzerindeki adı, kart
    numarasını, son kullanma tarihini ve CVV'yi girer, gerekirse taksit seçer (tek çekim, 2, 3, 6). Ödeme
-   onaylanınca poliçeler kesilir; kart reddedilirse poliçe kesilmez. Kart numarası kaydedilmez, dosyada yalnızca
-   kart markası, son 4 hane, taksit ve ödeme referansı tutulur. Demoda gerçek çekim yoktur: test kartı
-   `4242 4242 4242 4242` (ileri bir tarih, herhangi 3 hane), `4000 0000 0000 0002` reddedilir. Plaka yerine bayinin **il plaka kodu**
-   (ör. 64) yazılır. Aynı şasiye yürürlükte aynı ürün varsa kesim engellenir.
+   onaylanınca talep **ofise** düşer; kart reddedilirse talep oluşmaz. Kart numarası ve CVV kaydedilmez, ofise de
+   gitmez; dosyada yalnızca kart markası, son 4 hane, taksit, tutar ve ödeme referansı tutulur. Demoda gerçek
+   çekim yoktur: test kartı `4242 4242 4242 4242` (ileri bir tarih, herhangi 3 hane), `4000 0000 0000 0002` reddedilir.
+4. **Ofiste kesim** — Sigorta şirketlerinin servisi (API) bağlanana kadar poliçeyi ofis elle keser. Plasiyer
+   dosyayı "Ofiste kesiliyor" olarak görür. Poliçe numaraları gelince belgeleri yazdırır.
+
+**Ofis (acente) kesim ekranı** — İşler → **Kesilecek poliçeler**: ödemesi alınmış talepler, en eskisi üstte.
+**Kes**'e basınca:
+- Şirket sistemine girilecek bütün bilgiler tek metinde (sigortalı, TCKN/VKN, telefon, araç, şasi, motor, il kodu,
+  fatura bedeli, basamak, ürün ve teklif, tahsilat) **Kopyala** ile alınır.
+- Her ürün için şirket, şirketin verdiği **poliçe numarası** ve kesilen **brüt prim** girilir (teklif primi hazır
+  gelir; şirket farklı fiyat verdiyse değiştirilir, komisyon ve bayi kazancı kesilen primden yeniden hesaplanır).
+  **Kesildi, kaydet** ile dosya "Plaka bekleniyor"a geçer.
+- Şirket kesmezse **Kesilemedi**: neden yazılır, bayi görür, müşteriye iade edilecek tutar gösterilir; şasi yeniden
+  teklif için serbest kalır.
 
 **Bayi kazancı** — Bayi, kestiği her poliçeden komisyon kazanır: acentenin şirketten aldığı komisyonun bayi payı
 kadarı (payı acente Ayarlar → Bayiler'den belirler, demoda %35–40). Plasiyer kazancı şuralarda görür:
@@ -86,7 +97,9 @@ tests/                Çekirdek testleri (node:test)
 
 ## Gerçek kullanıma geçiş için gerekenler
 
-- Sigorta şirketlerinin teklif/poliçe/zeyilname web servisleri ve acente yetkisi. Basamak, hasar geçmişi ve
+- Talebin ofise gerçekten "gönderilmesi" için sunucu: demoda veriler aynı tarayıcıda tutulur, ofis ekranı
+  aynı cihazda açılır. Gerçekte talepler sunucuda toplanır, ofise anlık bildirim (e-posta/SMS/panel) gider.
+- Sigorta şirketlerinin teklif/poliçe/zeyilname web servisleri ve acente yetkisi (gelince ofiste elle kesim kalkar). Basamak, hasar geçmişi ve
   kimlik bilgisi şirket servisleri üzerinden SBM'den gelir.
 - Fotoğraf ve taranmış faturalar için OCR, ya da bayi yazılımından e-fatura (UBL) aktarımı.
 - Gerçek tarife ve vergi kalemleri; sunucu tarafı veritabanı, parolalı giriş, KVKK aydınlatma ve rıza kayıtları.
