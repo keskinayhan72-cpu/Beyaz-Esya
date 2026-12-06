@@ -440,3 +440,41 @@ test('Claude okuma biçimi: fatura ve ruhsat etiket satırları tam okunur, sat�
   const d = I.parseRuhsatText(ruh).data;
   assert.equal(d.plate, '64 BC 066'); assert.equal(d.vin, 'VBKJPJ403SC218745'); assert.equal(d.name, 'MURAT DEMİR');
 });
+
+test('ruhsat karekodu: belge seri, plaka, kimlik no sırası; farklı ayraçlar', () => {
+  const want = { docSerial: 'GA 123456', plate: '64 MD 390', idNo: '31860475240' };
+  ['GA123456|64MD390|31860475240', 'GA 123456 64 MD 390 31860475240', 'GA123456;64 MD 390;31860475240',
+    'GA-123456\n64 MD 390\n31860475240', 'GA12345664MD39031860475240'].forEach(q => {
+    const r = I.parseRuhsatQr(q);
+    assert.deepEqual({ docSerial: r.docSerial, plate: r.plate, idNo: r.idNo }, want, q);
+  });
+  assert.equal(I.parseRuhsatQr('AB 654321|34 ABC 12|' + X.BUYER_VKN).idNo, X.BUYER_VKN);
+  assert.equal(I.parseRuhsatQr('merhaba'), null);
+  assert.equal(I.parseRuhsatText('BELGE SERİ: GA 123456').data.docSerial, 'GA 123456');
+});
+
+test('doğum tarihi ve belge seri: isteğe bağlı, girilirse doğrulanır ve kaydedilir', () => {
+  assert.equal(V.parseBirthDate('14.03.1990'), '1990-03-14');
+  assert.equal(V.parseBirthDate('31.02.1990'), '');
+  let e = V.validateSale(form({ insured: { birthDate: '31.02.1990' } }), TODAY);
+  assert.ok(e['insured.birthDate']);
+  e = V.validateSale(form({ insured: { birthDate: '01.01.2015' } }), TODAY);
+  assert.match(e['insured.birthDate'], /yaş 11/);
+  e = V.validateSale(form({ vehicle: { docSerial: '12' } }), TODAY);
+  assert.ok(e['vehicle.docSerial']);
+  assert.deepEqual(V.validateSale(form(), TODAY), {});
+  const s = S.newState();
+  const sl = issued(s, form({ insured: { birthDate: '14.03.1990' }, vehicle: { docSerial: 'ga123456' } }));
+  assert.equal(sl.insured.birthDate, '1990-03-14');
+  assert.equal(sl.vehicle.docSerial, 'GA 123456');
+});
+
+test('ruhsat geldi: belge seri plakayla aynı zeyilnamede işlenir', () => {
+  const s = S.newState();
+  const sl = issued(s, form());
+  const same = { vin: { same: true }, engineNo: { same: true }, name: { same: true } };
+  assert.throws(() => S.registerPlate(s, sl.id, 'u2', { plate: '64 ABC 123', docSerial: 'X1', items: same }, NOW), /Belge seri/);
+  S.registerPlate(s, sl.id, 'u2', { plate: '64 ABC 123', docSerial: 'GA123456', items: same }, NOW);
+  assert.equal(sl.vehicle.docSerial, 'GA 123456');
+  assert.deepEqual(sl.endorsements[0].changes.map(c => c.label), ['Plaka', 'Belge seri']);
+});

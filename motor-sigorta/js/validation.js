@@ -88,6 +88,32 @@
   function normalizeVin(v) { return String(v || '').toUpperCase().replace(/\s+/g, ''); }
   function isValidVin(v) { return /^[A-HJ-NPR-Z0-9]{17}$/.test(normalizeVin(v)); }
 
+  /* Ruhsat belge seri: 1–3 harf + 4–8 rakam (ör. "GA 123456"). */
+  function formatDocSerial(v) {
+    var t = String(v || '').toLocaleUpperCase('tr').replace(/[^A-ZÇĞİÖŞÜ0-9]/g, '');
+    var m = /^([A-ZÇĞİÖŞÜ]{1,3})(\d{4,8})$/.exec(t);
+    return m ? m[1] + ' ' + m[2] : t;
+  }
+  function isValidDocSerial(v) { return /^[A-ZÇĞİÖŞÜ]{1,3} \d{4,8}$/.test(formatDocSerial(v)); }
+
+  /* Doğum tarihi: GG.AA.YYYY veya YYYY-AA-GG → YYYY-AA-GG ('' = geçersiz). */
+  function parseBirthDate(v) {
+    var t = String(v || '').trim(), m;
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t))) t = [m[1], m[2], m[3]];
+    else if ((m = /^(\d{1,2})[.\/\- ](\d{1,2})[.\/\- ](\d{4})$/.exec(t))) t = [m[3], m[2], m[1]];
+    else return '';
+    var y = Number(t[0]), mo = Number(t[1]), d = Number(t[2]);
+    var dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return '';
+    return y + '-' + (mo < 10 ? '0' : '') + mo + '-' + (d < 10 ? '0' : '') + d;
+  }
+  function ageOn(birth, today) {
+    var b = parseBirthDate(birth); if (!b) return -1;
+    var a = Number(today.slice(0, 4)) - Number(b.slice(0, 4));
+    if (today.slice(5) < b.slice(5)) a--;
+    return a;
+  }
+
   /* Motor no: üreticiye göre değişir; 5–20 harf/rakam, tire serbest. */
   function normalizeEngineNo(v) { return String(v || '').toUpperCase().replace(/\s+/g, ''); }
   function isValidEngineNo(v) { return /^[A-Z0-9][A-Z0-9\-]{4,19}$/.test(normalizeEngineNo(v)); }
@@ -107,6 +133,12 @@
     else if (!type) e['insured.idNo'] = 'T.C. kimlik no (11 hane) veya vergi no (10 hane) girin';
     if (!ins.name || String(ins.name).trim().length < 3) e['insured.name'] = type === 'kurumsal' ? 'Şirket unvanını girin' : 'Ad soyad girin';
     if (!isValidPhone(ins.phone)) e['insured.phone'] = 'Telefon 10 hane olmalı (ör. 0532 111 22 33)';
+    if (type !== 'kurumsal' && ins.birthDate && String(ins.birthDate).trim()) {
+      var age = ageOn(ins.birthDate, today);
+      if (age < 0) e['insured.birthDate'] = 'Tarih hatalı (ör. 14.03.1990)';
+      else if (age < 16 || age > 100) e['insured.birthDate'] = 'Doğum tarihini kontrol edin (yaş ' + age + ')';
+    }
+    if (v.docSerial && String(v.docSerial).trim() && !isValidDocSerial(v.docSerial)) e['vehicle.docSerial'] = 'Belge seri hatalı (ör. GA 123456)';
 
     if (!isValidVin(v.vin)) e['vehicle.vin'] = 'Şasi no 17 karakter olmalı (I, O, Q olmaz)';
     if (!isValidEngineNo(v.engineNo)) e['vehicle.engineNo'] = 'Motor no girin';
@@ -177,6 +209,8 @@
     isValidPhone: isValidPhone, normalizePhone: normalizePhone,
     isValidVin: isValidVin, normalizeVin: normalizeVin,
     isValidEngineNo: isValidEngineNo, normalizeEngineNo: normalizeEngineNo,
+    formatDocSerial: formatDocSerial, isValidDocSerial: isValidDocSerial,
+    parseBirthDate: parseBirthDate, ageOn: ageOn,
     validateSale: validateSale
   };
 

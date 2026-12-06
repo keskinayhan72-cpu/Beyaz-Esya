@@ -168,7 +168,7 @@
   function parseRuhsatText(text) {
     var lines = cleanOcrText(text).split('\n');
     var U = lines.map(trUp);
-    var data = { plate: '', vin: '', engineNo: '', name: '', idNo: '', brand: '', model: '', year: '', cc: '', usage: '' };
+    var data = { plate: '', vin: '', engineNo: '', name: '', idNo: '', brand: '', model: '', year: '', cc: '', usage: '', docSerial: '' };
     var found = [];
     // Etiketten sonraki değer: aynı satırda, yoksa sonraki satırda
     function after(re) {
@@ -232,15 +232,52 @@
     m = /(\d{2,4})/.exec(after(/S[İI]L[İI]ND[İI]R\s*HACM[İI]/)); if (m) set('cc', m[1]);
     var uv = trUp(after(/KULLANIM\s*AMACI/));
     if (/T[İI]CAR/.test(uv)) set('usage', 'ticari'); else if (/HUSUS/.test(uv)) set('usage', 'hususi');
+    // Belge seri: "BELGE SERİ: GA 123456" ya da "SERİ: GA  NO: 123456"
+    var bs = trUp(after(/BELGE\s*SER[İI](?:\s*NO)?/)).replace(/\bNO\b|[:.]/g, ' ');
+    var bm = /([A-ZÇĞİÖŞÜ]{1,3})\s*(\d{4,8})/.exec(bs);
+    if (bm) set('docSerial', bm[1] + ' ' + bm[2]);
     return { data: data, found: found };
+  }
+
+  /*
+   * Ruhsat karekodu. İçerik sırasıyla: belge seri, plaka, T.C. kimlik no (şirketse vergi no).
+   * Ayraç bilinmediği için önce ayraçla (| ; , satır, sekme) bölünür; olmazsa kalıplarla aranır.
+   * Dönüş: { docSerial, plate, idNo, raw } — bulunamayan alan ''. Hiçbiri yoksa null.
+   */
+  function parseRuhsatQr(text) {
+    var raw = String(text || '').trim();
+    if (!raw) return null;
+    var t = trUp(raw);
+    var out = { docSerial: '', plate: '', idNo: '', raw: raw };
+    var okSerial = function (s) { var f = V.formatDocSerial(s); return V.isValidDocSerial(f) ? f : ''; };
+    var okPlate = function (s) { return V.isValidPlate(s) ? V.formatPlate(s) : ''; };
+    var okId = function (s) { var d = String(s).replace(/\D/g, ''); return (d.length === 11 && V.isValidTckn(d)) || (d.length === 10 && V.isValidVkn(d)) ? d : ''; };
+    var parts = t.split(/[|;,\t\r\n#*\/]+|\s{2,}/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (parts.length >= 3) {
+      out.docSerial = okSerial(parts[0]); out.plate = okPlate(parts[1]); out.idNo = okId(parts[2]);
+    }
+    if (!out.idNo) { var im = /(\d{10,11})\D*$/.exec(t); if (im) out.idNo = okId(im[1]); }
+    // Seri genelde 2 harf + 6 rakamdır; ayraçsız yazılmışsa önce 6 rakam denenir
+    var serRe = /^\s*([A-ZÇĞİÖŞÜ]{1,3})\s*[-:]?\s*(\d{6}(?=\D|$|(?:0[1-9]|[1-7]\d|8[01])\s*[A-ZÇĞİÖŞÜ])|\d{4,8})/;
+    if (!out.docSerial) {
+      var sm = serRe.exec(t);
+      if (sm) out.docSerial = okSerial(sm[1] + sm[2]);
+    }
+    if (!out.plate) {
+      // Seri ve kimlik çıkarıldıktan sonra kalan kısım plakadır
+      var rest = t.replace(serRe, ' ').replace(/\d{10,11}\D*$/, ' ');
+      var pm = /(0[1-9]|[1-7]\d|8[01])\s*([A-ZÇĞİÖŞÜ]{1,3})\s*(\d{2,4})/.exec(rest);
+      if (pm) out.plate = okPlate(pm[1] + ' ' + pm[2] + ' ' + pm[3]);
+    }
+    return out.docSerial || out.plate || out.idNo ? out : null;
   }
 
   /* Ruhsattan gelen bilgileri fatura formuna çevirir (fatura yerine ruhsat yüklenirse). */
   function ruhsatToInvoice(r) {
-    var d = r.data, map = { idNo: 'insured.idNo', name: 'insured.name', vin: 'vehicle.vin', engineNo: 'vehicle.engineNo',
+    var d = r.data, map = { docSerial: 'vehicle.docSerial', idNo: 'insured.idNo', name: 'insured.name', vin: 'vehicle.vin', engineNo: 'vehicle.engineNo',
       brand: 'vehicle.brand', model: 'vehicle.model', year: 'vehicle.year', cc: 'vehicle.cc', usage: 'vehicle.usage' };
     var out = { insured: { idNo: d.idNo, name: d.name, phone: '' },
-      vehicle: { vin: d.vin, engineNo: d.engineNo, brand: d.brand, model: d.model, year: d.year, cc: d.cc, usage: d.usage || 'hususi', value: '' } };
+      vehicle: { vin: d.vin, engineNo: d.engineNo, brand: d.brand, model: d.model, year: d.year, cc: d.cc, usage: d.usage || 'hususi', value: '', docSerial: d.docSerial || '' } };
     return { data: out, found: r.found.filter(function (k) { return map[k]; }).map(function (k) { return map[k]; }), kind: 'ruhsat' };
   }
 
@@ -266,7 +303,7 @@
   }
 
   var api = { BRANDS: BRANDS, parseInvoiceText: parseInvoiceText, parseAmount: parseAmount, itemsToText: itemsToText,
-    cleanOcrText: cleanOcrText, looksLikeRuhsat: looksLikeRuhsat, parseRuhsatText: parseRuhsatText, ruhsatToInvoice: ruhsatToInvoice, compareKey: compareKey };
+    cleanOcrText: cleanOcrText, looksLikeRuhsat: looksLikeRuhsat, parseRuhsatText: parseRuhsatText, ruhsatToInvoice: ruhsatToInvoice, parseRuhsatQr: parseRuhsatQr, compareKey: compareKey };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Invoice = api;
 })(this);

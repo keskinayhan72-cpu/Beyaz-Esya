@@ -44,7 +44,7 @@
     'Ruhsat ise bu etiketleri kullan:',
     '(A) PLAKA: ', '(D.1) MARKASI: ', '(D.2) TİPİ: ', '(D.4) MODEL YILI: ', '(D.5) CİNSİ: ', '(P.5) MOTOR NO: ',
     '(E) ŞASE NO: ', '(P.1) SİLİNDİR HACMİ: ', '(Y.2) KULLANIM AMACI: ', '(C.1.1) SOYADI / TİCARİ ÜNVANI: ',
-    '(C.1.2) ADI: ', '(Y.4) T.C. KİMLİK NO / VERGİ NO: ',
+    '(C.1.2) ADI: ', '(Y.4) T.C. KİMLİK NO / VERGİ NO: ', 'BELGE SERİ: (belgenin seri harfleri ve numarası, ör. GA 123456)',
     'Fatura ya da proforma ise bu etiketleri kullan (alıcı = sigortalı; satıcının bilgilerini alıcı diye yazma):',
     'Satıcı Vergi No: ', 'Alıcı: (ad soyad ya da unvan)', 'T.C. Kimlik No: (alıcının, bireyse)', 'Vergi No: (alıcının, şirketse)',
     'Cep Tel: (alıcının)', 'Marka: ', 'Model: ', 'Model Yılı: ', 'Silindir Hacmi: (sayı) cc', 'Şasi No: ', 'Motor No: ',

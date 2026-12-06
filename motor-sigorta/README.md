@@ -32,6 +32,10 @@ Testler (Node 20+): `npm test`
    okunan alanlar "Fotoğraftan okundu, kontrol edin" diye işaretlenir; bulunamayanlar **sarı**dır. OCR'ın sık hataları
    düzeltilir (şasi noda O→0, I→1; "530,000,00" gibi tutarlar). Bayinin kendi vergi numarası satıcı olarak tanınır,
    alıcı sanılmaz. Fatura yerine ruhsat yüklenirse ruhsattaki bilgiler kullanılır.
+   **Ruhsat karekodu** okunur (sırasıyla belge seri, plaka, T.C. kimlik / vergi no); bu bilgiler fotoğraftan
+   okunandan önceliklidir ve "Karekoddan okundu" diye işaretlenir. Ayraç (| ; , satır, boşluk) fark etmez.
+   **Doğum tarihi** (bireysel) ve **ruhsat belge seri** alanları isteğe bağlıdır; girilirse doğrulanır, ofis
+   metnine ve dosyaya yazılır (entegre şirketlerin teklif servisleri için).
 2. **Teklifi gör** — Zorunlu Trafik ve Kasko seçili gelir, Ferdi Kaza isteğe bağlıdır. Her ürün için en uygun
    şirket ve fiyat gösterilir, istenirse şirket değiştirilir. Hasarsızlık basamağı **beyan edilmez**, sigortalının
    kimliğinden sorgulanır (demoda taklit edilir: kayıt yoksa 4. basamak).
@@ -69,7 +73,8 @@ kadarı (payı acente Ayarlar → Bayiler'den belirler, demoda %35–40). Plasiy
 
 **Ruhsat gelince** — Poliçelerim → **Ruhsat geldi**. **Ruhsatı okut** ile ruhsatın fotoğrafı (veya JPG/PNG/PDF)
 yüklenirse plaka doldurulur; şasi no, motor no ve ad-soyad / unvan poliçeyle karşılaştırılır. Birebir aynı olanlar
-kendiliğinden "Aynı" işaretlenir; farklı görünenler sarı uyarıyla gösterilir ve karar plasiyerindir (OCR hatası
+kendiliğinden "Aynı" işaretlenir; karekoddan belge seri yazılır ve plakayla aynı zeyilnamede işlenir,
+ruhsattaki kimlik no poliçedekinden farklıysa uyarı çıkar; farklı görünenler sarı uyarıyla gösterilir ve karar plasiyerindir (OCR hatası
 olabilir), **Farklı, okunanı yaz** ile okunan değer düzeltme olarak yazılır. Okutmadan elle de girilebilir.
 - Hepsi aynıysa plaka **zeyilnameyle** tüm poliçelere hemen işlenir.
 - Farklılık varsa doğru değer yazılır ve düzeltme **acenteye** gider.
@@ -108,6 +113,8 @@ ornek/                Denemek için örnek proforma ve e-fatura PDF'leri
 vendor/pdfjs/         pdf.js 3.11.174 (Mozilla, Apache-2.0): PDF metnini tarayıcıda okur
 vendor/tesseract/     Tesseract.js 7 + Türkçe dil verisi (Apache-2.0): fotoğraf ve taranmış PDF'te OCR
 js/ocr.js             OCR yükleyici: önce vendor/tesseract, yoksa jsDelivr
+js/qr.js              Karekod okuma: BarcodeDetector, yoksa jsQR (vendor/jsqr, yoksa jsDelivr)
+vendor/jsqr/          jsQR 1.4.0 (Apache-2.0)
 tests/                Çekirdek testleri (node:test)
 ```
 

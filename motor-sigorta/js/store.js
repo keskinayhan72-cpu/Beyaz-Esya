@@ -94,6 +94,8 @@
     f.insured.type = V.insuredTypeOf(f.insured.idNo);
     f.insured.name = String(f.insured.name || '').trim().replace(/\s+/g, ' ');
     f.insured.phone = V.normalizePhone(f.insured.phone);
+    f.insured.birthDate = f.insured.type === 'kurumsal' ? '' : V.parseBirthDate(f.insured.birthDate);
+    f.vehicle.docSerial = f.vehicle.docSerial ? V.formatDocSerial(f.vehicle.docSerial) : '';
     f.vehicle.vin = V.normalizeVin(f.vehicle.vin);
     f.vehicle.engineNo = V.normalizeEngineNo(f.vehicle.engineNo);
     f.vehicle.brand = String(f.vehicle.brand || '').trim();
@@ -388,14 +390,18 @@
       if (val !== old) diffs.push({ path: fd.path, label: fd.label, old: old, value: val });
     });
     var plateChange = { path: 'vehicle.plate', label: 'Plaka', old: sl.vehicle.plateCode + ' (il kodu)', value: plate };
+    // Ruhsat belge seri (isteğe bağlı): plakayla birlikte işlenir
+    var serial = check.docSerial && String(check.docSerial).trim() ? V.formatDocSerial(check.docSerial) : '';
+    if (serial && !V.isValidDocSerial(serial)) fail('Belge seri hatalı (ör. GA 123456)');
+    var serialChange = serial && serial !== sl.vehicle.docSerial ? [{ path: 'vehicle.docSerial', label: 'Belge seri', old: sl.vehicle.docSerial || '-', value: serial }] : [];
     sl.note = '';
     if (!diffs.length) {
-      applyEndorsement(s, sl, u, 'Plaka eklendi', [plateChange], nowIso);
+      applyEndorsement(s, sl, u, 'Plaka eklendi', [plateChange].concat(serialChange), nowIso);
       sl.status = 'tamam';
       addLog(s, u, 'Plaka girdi ' + plate, sl.no, nowIso);
       return { done: true, sale: sl };
     }
-    sl.correction = { plate: plate, changes: diffs, requestedBy: u.name, at: nowIso };
+    sl.correction = { plate: plate, docSerial: serial, changes: diffs, requestedBy: u.name, at: nowIso };
     sl.status = 'duzeltme';
     addLog(s, u, 'Düzeltme istedi', sl.no, nowIso);
     return { done: false, sale: sl };
@@ -409,7 +415,9 @@
     if (sl.status !== 'duzeltme' || !sl.correction) fail('Bekleyen düzeltme yok');
     var c = sl.correction;
     if (approve) {
-      applyEndorsement(s, sl, u, 'Düzeltme ve plaka', c.changes.concat([{ path: 'vehicle.plate', label: 'Plaka', old: sl.vehicle.plateCode + ' (il kodu)', value: c.plate }]), nowIso);
+      var extra = [{ path: 'vehicle.plate', label: 'Plaka', old: sl.vehicle.plateCode + ' (il kodu)', value: c.plate }];
+      if (c.docSerial && c.docSerial !== sl.vehicle.docSerial) extra.push({ path: 'vehicle.docSerial', label: 'Belge seri', old: sl.vehicle.docSerial || '-', value: c.docSerial });
+      applyEndorsement(s, sl, u, 'Düzeltme ve plaka', c.changes.concat(extra), nowIso);
       sl.status = 'tamam';
       sl.note = '';
       addLog(s, u, 'Düzeltme zeyilnamesi kesti', sl.no, nowIso);

@@ -210,8 +210,8 @@
   function blankDraft() {
     return {
       stage: 'upload', reading: false, doc: null, found: [], touched: [],
-      data: { insured: { idNo: '', name: '', phone: '' },
-        vehicle: { vin: '', engineNo: '', brand: '', model: '', year: today().slice(0, 4), cc: '', usage: 'hususi', value: '', plateCode: dealerOf(meUser().dealerId).plateCode } },
+      data: { insured: { idNo: '', name: '', phone: '', birthDate: '' },
+        vehicle: { docSerial: '', vin: '', engineNo: '', brand: '', model: '', year: today().slice(0, 4), cc: '', usage: 'hususi', value: '', plateCode: dealerOf(meUser().dealerId).plateCode } },
       products: ['trafik', 'kasko'], ferdiKisi: 1, selection: {}, saleId: null
     };
   }
@@ -350,7 +350,7 @@
     const d = blankDraft();
     if (parsed) {
       Object.assign(d.data.insured, parsed.data.insured);
-      Object.assign(d.data.vehicle, parsed.data.vehicle, { plateCode: d.data.vehicle.plateCode });
+      Object.assign(d.data.vehicle, parsed.data.vehicle, { plateCode: parsed.data.vehicle.plateCode || d.data.vehicle.plateCode });
       if (!parsed.data.vehicle.year) d.data.vehicle.year = '';
       d.found = parsed.found;
     }
@@ -373,13 +373,25 @@
       } else {
         canvas = await imageToCanvas(file); thumb = canvasThumb(canvas); isImage = true;
       }
+      const qr = canvas && window.Qr ? I.parseRuhsatQr(await window.Qr.read(canvas)) : null;
       let ocr = false, ocrError = '';
       if (!text) {
         draft.readingStep = 'ocr'; render();
         try { text = await ocrText(canvas); ocr = true; } catch (e) { ocrError = e.message; }
       }
-      const parsed = text ? parseDocText(text) : null;
-      applyParsed(parsed && parsed.found.length ? parsed : null, { name: file.name, kind: parsed ? parsed.kind : '', thumb, scanned, isImage, ocr, ocrError });
+      let parsed = text ? parseDocText(text) : null;
+      if (parsed && !parsed.found.length) parsed = null;
+      const qrKeys = [];
+      if (qr) {
+        // Karekod bilgileri (belge seri, plaka, kimlik no) fotoğraftan okunandan güvenilirdir
+        parsed = parsed || { data: { insured: {}, vehicle: {} }, found: [], kind: 'ruhsat' };
+        if (!parsed.kind) parsed.kind = 'ruhsat';
+        if (qr.docSerial) { parsed.data.vehicle.docSerial = qr.docSerial; qrKeys.push('vehicle.docSerial'); }
+        if (qr.idNo) { parsed.data.insured.idNo = qr.idNo; qrKeys.push('insured.idNo'); }
+        if (qr.plate) { parsed.data.vehicle.plateCode = qr.plate.split(' ')[0]; qrKeys.push('vehicle.plateCode'); }
+        qrKeys.forEach(k => { if (!parsed.found.includes(k)) parsed.found.push(k); });
+      }
+      applyParsed(parsed, { name: file.name, kind: parsed ? parsed.kind : '', thumb, scanned, isImage, ocr, ocrError, qr: !!qr, qrKeys, qrPlate: qr ? qr.plate : '' });
     } catch (e) {
       draft.reading = false;
       toast(e.message || 'Belge okunamadı', true);
@@ -404,6 +416,8 @@
     { k: 'insured.idNo', l: 'T.C. kimlik no / vergi no', a: 'inputmode="numeric" maxlength="11" autocomplete="off"' },
     { k: 'insured.phone', l: 'Telefon', a: 'inputmode="tel" autocomplete="off"' },
     { k: 'insured.name', l: 'Ad soyad / şirket unvanı', a: 'autocomplete="off"', full: true },
+    { k: 'insured.birthDate', l: 'Doğum tarihi', a: 'inputmode="numeric" maxlength="10" placeholder="GG.AA.YYYY" autocomplete="off"', opt: true, hint: 'Bireysel sigortalıda; şirket teklifi için müşteriye sorun' },
+    { k: 'vehicle.docSerial', l: 'Ruhsat belge seri', a: 'maxlength="12" placeholder="GA 123456" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase"', opt: true, hint: 'Ruhsat varsa; sıfır araçta boş kalır' },
     { k: 'vehicle.vin', l: 'Şasi no', a: 'maxlength="17" autocomplete="off" style="text-transform:uppercase"' },
     { k: 'vehicle.engineNo', l: 'Motor no', a: 'maxlength="20" autocomplete="off" style="text-transform:uppercase"' },
     { k: 'vehicle.brand', l: 'Marka', a: 'list="brands" autocomplete="off"' },
@@ -415,7 +429,7 @@
   ];
 
   function isMissing(k) {
-    return !!draft.doc && !draft.found.includes(k) && !draft.touched.includes(k) && k !== 'vehicle.plateCode' && !String(getPath(draft.data, k) || '').trim();
+    return !!draft.doc && !draft.found.includes(k) && !draft.touched.includes(k) && k !== 'vehicle.plateCode' && !(FIELDS.find(f => f.k === k) || {}).opt && !String(getPath(draft.data, k) || '').trim();
   }
 
   const idTag = idNo => { const t = V.insuredTypeOf(idNo); return t ? `<span class="tag" id="idtag">${t === 'kurumsal' ? 'Kurumsal' : 'Bireysel'}</span>` : '<span id="idtag"></span>'; };
@@ -425,12 +439,12 @@
     const label = f.l + (f.k === 'insured.idNo' ? idTag(draft.data.insured.idNo) : '');
     return `<div class="f${f.full ? ' full' : ''}${miss ? ' miss' : ''}" data-f="${f.k}"><label for="f-${f.k}">${label}</label>
       <input id="f-${f.k}" data-k="${f.k}" value="${esc(getPath(draft.data, f.k))}" ${f.a}>
-      <div class="hint">${miss ? 'Belgede bulunamadı, girin' : draft.doc && draft.doc.ocr && draft.found.includes(f.k) && !draft.touched.includes(f.k) ? 'Fotoğraftan okundu, kontrol edin' : esc(f.hint || '')}</div><div class="err"></div></div>`;
+      <div class="hint">${miss ? 'Belgede bulunamadı, girin' : draft.doc && (draft.doc.qrKeys || []).includes(f.k) && !draft.touched.includes(f.k) ? 'Karekoddan okundu' : draft.doc && draft.doc.ocr && draft.found.includes(f.k) && !draft.touched.includes(f.k) ? 'Fotoğraftan okundu, kontrol edin' : esc(f.hint || '')}</div><div class="err"></div></div>`;
   }
 
   function viewCheck() {
     const d = draft, doc = d.doc;
-    const readable = FIELDS.filter(f => f.k !== 'vehicle.plateCode');
+    const readable = FIELDS.filter(f => f.k !== 'vehicle.plateCode' && !f.opt);
     const okCount = readable.filter(f => d.found.includes(f.k)).length;
     const docStrip = doc ? `
       <div class="doc-strip">
@@ -440,7 +454,7 @@
             ? `${okCount}/${readable.length} bilgi ${doc.isImage ? 'fotoğraftan' : 'taramadan'} okundu, kontrol edin`
             : doc.ocrError ? `${doc.ocrError}. Bilgileri ${doc.isImage ? 'fotoğrafa' : 'belgeye'} bakarak girin`
             : doc.isImage || doc.scanned ? `Okunabilir yazı bulunamadı: bilgileri ${doc.isImage ? 'fotoğrafa' : 'belgeye'} bakarak girin`
-            : `${okCount}/${readable.length} bilgi faturadan okundu`}</span>
+            : `${okCount}/${readable.length} bilgi faturadan okundu`}${doc.qr ? ` · karekod okundu${doc.qrPlate ? ` (plaka ${esc(doc.qrPlate)})` : ''}` : ''}</span>
           ${(!doc.isImage && !doc.scanned) || (doc.ocr && okCount) ? `<div class="readbar"><i style="width:${Math.round(okCount / readable.length * 100)}%"></i></div>` : ''}</div>
         <button class="ghost sm" id="change">Değiştir</button>
       </div>
@@ -723,9 +737,9 @@
     const v = sl.vehicle, ins = sl.insured, pols = S.salePolicies(state, sl);
     return [
       `MotoSigortam kesim talebi ${sl.no} · ${dealerOf(sl.dealerId).name}`,
-      `Sigortalı: ${ins.name} (${ins.type === 'kurumsal' ? 'VKN' : 'TCKN'} ${ins.idNo}) · Tel ${phoneTr(ins.phone)}`,
+      `Sigortalı: ${ins.name} (${ins.type === 'kurumsal' ? 'VKN' : 'TCKN'} ${ins.idNo}) · Tel ${phoneTr(ins.phone)}` + (ins.birthDate ? ` · Doğum ${dateTr(ins.birthDate)}` : ''),
       `Araç: ${v.brand} ${v.model} · ${v.year} · ${v.cc} cc · ${P.USAGE[v.usage]}`,
-      `Şasi: ${v.vin} · Motor: ${v.engineNo}`,
+      `Şasi: ${v.vin} · Motor: ${v.engineNo}` + (v.docSerial ? ` · Belge seri: ${v.docSerial}` : ''),
       `Plaka: ${v.plateCode} il kodu (sıfır araç, plaka sonra zeyilname)` + (v.value ? ` · Fatura bedeli: ${moneyText(v.value)}` : ''),
       `Basamak: ${sl.basamak}` + (sl.doc ? ` · Belge: ${sl.doc.name}` : ''),
       ...pols.map(p => `${prodName(p.product)}: ${p.insurerName} · teklif ${moneyText(p.gross)}` + (p.product === 'ferdi' ? ` · ${sl.ferdiKisi === 2 ? 'sürücü + yolcu' : 'sürücü'}` : '')),
@@ -830,10 +844,10 @@
         ${agency ? '<div class="row"><button id="c-ok">Onayla, zeyilname kes</button><button class="ghost" id="c-no">Geri çevir</button></div>' : '<p class="small">Acente onaylayınca zeyilname kesilir.</p>'}</div>` : ''}
       <div class="card"><h2>Motosiklet</h2><dl class="dl">
         <dt>Plaka</dt><dd><b>${esc(plateText(v))}</b></dd><dt>Araç</dt><dd>${esc(v.brand)} ${esc(v.model)} (${esc(v.year)}) · ${esc(v.cc)} cc</dd>
-        <dt>Şasi no</dt><dd>${esc(v.vin)}</dd><dt>Motor no</dt><dd>${esc(v.engineNo)}</dd>
+        <dt>Şasi no</dt><dd>${esc(v.vin)}</dd><dt>Motor no</dt><dd>${esc(v.engineNo)}</dd>${v.docSerial ? `<dt>Belge seri</dt><dd>${esc(v.docSerial)}</dd>` : ''}
         <dt>Kullanım</dt><dd>${esc(P.USAGE[v.usage])}</dd>${v.value ? `<dt>Fatura bedeli</dt><dd>${money(v.value)}</dd>` : ''}</dl></div>
       <div class="card"><h2>Sigortalı</h2><dl class="dl">
-        <dt>${ins.type === 'kurumsal' ? 'Vergi no' : 'T.C. kimlik'}</dt><dd>${esc(ins.idNo)}</dd><dt>${ins.type === 'kurumsal' ? 'Unvan' : 'Ad soyad'}</dt><dd>${esc(ins.name)}</dd>
+        <dt>${ins.type === 'kurumsal' ? 'Vergi no' : 'T.C. kimlik'}</dt><dd>${esc(ins.idNo)}</dd><dt>${ins.type === 'kurumsal' ? 'Unvan' : 'Ad soyad'}</dt><dd>${esc(ins.name)}</dd>${ins.birthDate ? `<dt>Doğum tarihi</dt><dd>${esc(dateTr(ins.birthDate))}</dd>` : ''}
         <dt>Telefon</dt><dd class="nowrap">${esc(phoneTr(ins.phone))}</dd><dt>Basamak</dt><dd>${esc(sl.basamak)} · ${esc(sl.basamakSource)}</dd>${sl.payment ? `<dt>Ödeme</dt><dd>${esc(payText(sl.payment))}<br><span class="small muted">${esc(sl.payment.ref)}</span></dd>` : ''}</dl></div>
       <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Poliçeler</h2><span class="spacer"></span>${pols.some(p => p.no) ? `<a class="btn ghost sm" href="#belge-${esc(sl.id)}">Yazdır</a>` : ''}</div>
         <div class="items">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${p.no ? esc(p.no) : 'numara bekleniyor'}</div>
@@ -1020,9 +1034,15 @@
       let canvas, text = '';
       if (isPdf) { const r = await readPdf(await file.arrayBuffer()); canvas = r.canvas; text = r.text.trim(); rForm.thumb = r.thumb; }
       else { canvas = await imageToCanvas(file); rForm.thumb = canvasThumb(canvas); }
-      if (!text) text = await ocrText(canvas);
-      const r = I.parseRuhsatText(text).data;
-      rForm.read = { vin: r.vin, engineNo: r.engineNo, name: r.name, plate: r.plate };
+      const qr = window.Qr ? I.parseRuhsatQr(await window.Qr.read(canvas)) : null;
+      let r = { plate: '', vin: '', engineNo: '', name: '', idNo: '', docSerial: '' }, ocrErr = '';
+      if (!text) { try { text = await ocrText(canvas); } catch (e) { if (!qr) throw e; ocrErr = e.message; } }
+      if (text) r = I.parseRuhsatText(text).data;
+      // Karekod: belge seri, plaka, kimlik no — fotoğraftan okunandan önceliklidir
+      if (qr) ['docSerial', 'plate', 'idNo'].forEach(k => { if (qr[k]) r[k] = qr[k]; });
+      rForm.read = { vin: r.vin, engineNo: r.engineNo, name: r.name, plate: r.plate, idNo: r.idNo, docSerial: r.docSerial };
+      rForm.qr = !!qr;
+      if (r.docSerial) rForm.docSerial = r.docSerial;
       let auto = 0;
       if (r.plate && V.isValidPlate(r.plate)) rForm.plate = r.plate;
       S.CHECK_FIELDS.forEach(fd => {
@@ -1030,9 +1050,14 @@
       });
       const n = ['plate', 'vin', 'engineNo', 'name'].filter(k => r[k]).length;
       rForm.readBad = !n;
+      const idDiff = r.idNo && r.idNo !== sl.insured.idNo;
       rForm.readMsg = !n ? 'Ruhsattan bilgi okunamadı. Daha net, düz ve aydınlık bir fotoğraf deneyin ya da bilgileri elle girin.'
         : `${n}/4 bilgi okundu${auto ? `, ${auto} tanesi poliçeyle aynı olduğu için "Aynı" işaretlendi` : ''}. Okunanları ruhsatla karşılaştırıp kaydedin.`
-          + (r.plate && r.plate.split(' ')[0] !== sl.vehicle.plateCode ? ` Plakanın il kodu (${r.plate.split(' ')[0]}) poliçedekinden (${sl.vehicle.plateCode}) farklı.` : '');
+          + (r.plate && r.plate.split(' ')[0] !== sl.vehicle.plateCode ? ` Plakanın il kodu (${r.plate.split(' ')[0]}) poliçedekinden (${sl.vehicle.plateCode}) farklı.` : '')
+          + (qr ? ` Karekod okundu${r.docSerial ? ', belge seri yazıldı' : ''}.` : '')
+          + (idDiff ? ` DİKKAT: ruhsattaki kimlik no (${r.idNo}) poliçedekinden farklı; ruhsat başkası adına olabilir, acenteye danışın.` : '')
+          + (ocrErr ? ` Şasi, motor ve ad fotoğraftan okunamadı (${ocrErr}).` : '');
+      if (idDiff) rForm.readBad = true;
     } catch (e) {
       rForm.readBad = true;
       rForm.readMsg = (e.message || 'Ruhsat okunamadı') + '. Bilgileri elle girebilirsiniz.';
@@ -1045,14 +1070,14 @@
     const sl = S.sale(state, id), u = meUser();
     if (!sl || !(u.role === 'acente' || u.dealerId === sl.dealerId)) return notFound();
     if (sl.status !== 'plaka_bekliyor') return `<div class="card empty"><p>Bu dosyada plaka beklenmiyor.</p><a class="btn ghost" href="#dosya-${esc(sl.id)}">Dosyayı aç</a></div>`;
-    if (!rForm || rForm.id !== id) rForm = { id, plate: '', items: {}, read: null };
+    if (!rForm || rForm.id !== id) rForm = { id, plate: '', docSerial: '', items: {}, read: null };
     const rd = rForm.read;
     const html = `
       <div class="head"><div><h1>Ruhsat kontrolü</h1><p>${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)}</p></div></div>
       <div class="card ruhsat-up"><div class="sec">${ICON.camera}<h2>Ruhsatı okut</h2></div>
         ${rForm.reading
           ? `<div class="ocr-wait"><div class="spin"></div><div><p>Ruhsat okunuyor…</p><p class="small muted" id="ocr-prog">Hazırlanıyor…</p><div class="readbar"><i id="ocr-bar" style="width:0%"></i></div></div></div>`
-          : `<p class="small muted">Ruhsatın fotoğrafını çekin ya da JPG, PNG veya PDF yükleyin. Plaka doldurulur; şasi no, motor no ve ad-soyad poliçeyle karşılaştırılır.</p>
+          : `<p class="small muted">Ruhsatın fotoğrafını çekin ya da JPG, PNG veya PDF yükleyin. Karekoddan belge seri, plaka ve kimlik no okunur; şasi no, motor no ve ad-soyad poliçeyle karşılaştırılır.</p>
             <div class="picks always">
               <label class="btn" for="r-cam">${ICON.camera}Fotoğraf çek<input type="file" id="r-cam" accept="image/*" capture="environment"></label>
               <label class="btn ghost" for="r-file">${ICON.file}Dosya seç<input type="file" id="r-file" accept="application/pdf,image/*"></label>
@@ -1061,7 +1086,9 @@
         ${rForm.thumb ? `<details><summary class="small" style="cursor:pointer;font-weight:600">Ruhsatı göster</summary><img class="photo" style="margin-top:8px" src="${esc(rForm.thumb)}" alt="Yüklenen ruhsat"></details>` : ''}
       </div>
       <div class="card"><div class="f" data-f="plate"><label for="plate">Ruhsattaki plaka</label>
-        <div class="plate-wrap"><input id="plate" class="plate-in" value="${esc(rForm.plate)}" placeholder="${esc(sl.vehicle.plateCode)} ABC 123" autocomplete="off" autocapitalize="characters" spellcheck="false"></div><div class="err"></div></div></div>
+        <div class="plate-wrap"><input id="plate" class="plate-in" value="${esc(rForm.plate)}" placeholder="${esc(sl.vehicle.plateCode)} ABC 123" autocomplete="off" autocapitalize="characters" spellcheck="false"></div><div class="err"></div></div>
+        <div class="f" data-f="docSerial" style="margin-top:12px"><label for="docser">Ruhsat belge seri <span class="small muted">(karekodda yazar)</span></label>
+          <input id="docser" value="${esc(rForm.docSerial || '')}" placeholder="GA 123456" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase"><div class="err"></div></div></div>
       <div class="card"><h2>Poliçedeki bilgiler ruhsatla aynı mı?</h2>
         ${S.CHECK_FIELDS.map(fd => {
           const it = rForm.items[fd.key] || {};
@@ -1077,6 +1104,8 @@
       html, bind() {
         const pl = document.getElementById('plate');
         pl.oninput = () => { rForm.plate = pl.value; };
+        const ds = document.getElementById('docser');
+        ds.oninput = () => { rForm.docSerial = ds.value; };
         ['r-cam', 'r-file'].forEach(fid => { const el = document.getElementById(fid); if (el) el.onchange = () => { if (el.files[0]) readRuhsat(sl, el.files[0]); }; });
         view.querySelectorAll('[data-use-read]').forEach(b => {
           b.onclick = () => { const k = b.dataset.useRead; rForm.items[k] = { same: false, value: rForm.read[k] }; const y = window.scrollY; render(); window.scrollTo(0, y); };
@@ -1095,13 +1124,14 @@
         view.querySelectorAll('[data-fix]').forEach(inp => { inp.oninput = () => { rForm.items[inp.dataset.fix].value = inp.value; }; });
         document.getElementById('save').onclick = () => {
           try {
-            const r = S.registerPlate(state, sl.id, me, { plate: rForm.plate, items: rForm.items }, nowIso());
+            const r = S.registerPlate(state, sl.id, me, { plate: rForm.plate, docSerial: rForm.docSerial, items: rForm.items }, nowIso());
             persist();
             rForm = null;
             toast(r.done ? 'Plaka poliçelere işlendi' : 'Düzeltme acenteye gönderildi');
             go('dosya-' + sl.id);
           } catch (e) {
             if (/Plaka/.test(e.message)) showErrors({ plate: e.message });
+            if (/Belge seri/.test(e.message)) showErrors({ docSerial: e.message });
             toast(e.message, true);
           }
         };
