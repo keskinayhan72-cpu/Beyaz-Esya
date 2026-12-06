@@ -18,7 +18,7 @@ function form(over = {}) {
     products: over.products || ['trafik', 'kasko'],
     ferdiKisi: 1,
     selection: over.selection || {},
-    paid: over.paid !== undefined ? over.paid : true
+    card: over.card !== undefined ? over.card : { holder: 'Selin Acar', number: '4242 4242 4242 4242', exp: '12/28', cvv: '123', installments: 1 }
   };
 }
 
@@ -133,7 +133,7 @@ test('poliçe kesme: plasiyer kendi bayisi için, il kodu ile, plaka bekler', ()
 
 test('poliçe kesme engelleri: ödeme onayı, hatalı alan, aynı şasiye ikinci poliçe', () => {
   const s = S.newState();
-  assert.throws(() => S.issueSale(s, form({ paid: false }), 'u2', TODAY, NOW), /Ödeme/);
+  assert.throws(() => S.issueSale(s, form({ card: null }), 'u2', TODAY, NOW), /kart/);
   try { S.issueSale(s, form({ vehicle: { vin: 'KISA', engineNo: '' } }), 'u2', TODAY, NOW); assert.fail(); }
   catch (e) { assert.ok(e.fields['vehicle.vin']); assert.ok(e.fields['vehicle.engineNo']); }
   try { S.issueSale(s, form({ vehicle: { year: 2019 } }), 'u2', TODAY, NOW); assert.fail(); }
@@ -229,4 +229,37 @@ test('ayarlar: son aktif şirket kapatılamaz, bayi eklenince plasiyer kullanıc
   const d = S.updateDealer(s, 'u1', { name: 'Yeni Moto', plateCode: '6', share: 30 }, NOW);
   assert.equal(d.plateCode, '06');
   assert.ok(s.users.some(u => u.dealerId === d.id && u.role === 'plasiyer'));
+});
+
+test('kart doğrulama: Luhn, son kullanma, CVV, marka', () => {
+  assert.ok(V.isValidCardNo('4242 4242 4242 4242'));
+  assert.ok(!V.isValidCardNo('4242 4242 4242 4241'));
+  assert.ok(!V.isValidCardNo('4242'));
+  assert.equal(V.cardBrand('5555555555554444'), 'Mastercard');
+  assert.equal(V.cardBrand('9792030000000000'), 'Troy');
+  assert.equal(V.formatCardNo('4242424242424242'), '4242 4242 4242 4242');
+  assert.ok(V.isValidExpiry('12/26', '2026-12-06'));
+  assert.ok(!V.isValidExpiry('11/26', '2026-12-06'));
+  assert.ok(!V.isValidExpiry('13/27', '2026-12-06'));
+  const e = V.validateCard({ holder: 'A', number: '1234', exp: '01/20', cvv: '12' }, '2026-12-06');
+  assert.deepEqual(Object.keys(e).sort(), ['cvv', 'exp', 'holder', 'number']);
+  assert.deepEqual(V.validateCard({ holder: 'Ali Veli', number: '4242424242424242', exp: '05/29', cvv: '123' }, '2026-12-06'), {});
+});
+
+test('kartla ödeme: tutar toplam prim, yalnız son 4 hane saklanır, ret ve hatalı kart kesimi engeller', () => {
+  const s = S.newState();
+  try { S.issueSale(s, form({ card: { holder: 'Selin Acar', number: '4242', exp: '12/28', cvv: '1' } }), 'u2', TODAY, NOW); assert.fail(); }
+  catch (e) { assert.ok(e.cardFields.number); assert.ok(e.cardFields.cvv); }
+  assert.throws(() => S.issueSale(s, form({ card: { holder: 'Selin Acar', number: S.DECLINE_CARD, exp: '12/28', cvv: '123' } }), 'u2', TODAY, NOW), /reddedildi/);
+  assert.equal(s.sales.length, 0);
+  assert.equal(s.policies.length, 0);
+  const sl = S.issueSale(s, form({ card: { holder: 'selin acar', number: '4242 4242 4242 4242', exp: '12/28', cvv: '123', installments: 3 } }), 'u2', TODAY, NOW);
+  assert.equal(sl.payment.last4, '4242');
+  assert.equal(sl.payment.brand, 'Visa');
+  assert.equal(sl.payment.installments, 3);
+  assert.equal(sl.payment.holder, 'SELİN ACAR');
+  assert.equal(sl.payment.amount, S.saleTotal(s, sl));
+  const json = JSON.stringify(s);
+  assert.ok(!json.includes('4242424242424242') && !json.includes('4242 4242 4242 4242'));
+  assert.ok(!/"cvv"/.test(json));
 });

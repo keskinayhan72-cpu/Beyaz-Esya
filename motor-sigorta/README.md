@@ -29,7 +29,11 @@ Testler (Node 20+): `npm test`
 2. **Teklifi gör** — Zorunlu Trafik ve Kasko seçili gelir, Ferdi Kaza isteğe bağlıdır. Her ürün için en uygun
    şirket ve fiyat gösterilir, istenirse şirket değiştirilir. Hasarsızlık basamağı **beyan edilmez**, sigortalının
    kimliğinden sorgulanır (demoda taklit edilir: kayıt yoksa 4. basamak).
-3. **Poliçeyi kes** — "Ödeme alındı" işaretlenince poliçeler kesilir. Plaka yerine bayinin **il plaka kodu**
+3. **Ödeme al ve poliçeyi kes** — Düğmeye basınca ödeme penceresi açılır; müşteri kart üzerindeki adı, kart
+   numarasını, son kullanma tarihini ve CVV'yi girer, gerekirse taksit seçer (tek çekim, 2, 3, 6). Ödeme
+   onaylanınca poliçeler kesilir; kart reddedilirse poliçe kesilmez. Kart numarası kaydedilmez, dosyada yalnızca
+   kart markası, son 4 hane, taksit ve ödeme referansı tutulur. Demoda gerçek çekim yoktur: test kartı
+   `4242 4242 4242 4242` (ileri bir tarih, herhangi 3 hane), `4000 0000 0000 0002` reddedilir. Plaka yerine bayinin **il plaka kodu**
    (ör. 64) yazılır. Aynı şasiye yürürlükte aynı ürün varsa kesim engellenir.
 
 **Ruhsat gelince** — Poliçelerim → **Ruhsat geldi**: plakayı girin; şasi no, motor no ve ad-soyad / unvan için
@@ -78,4 +82,6 @@ tests/                Çekirdek testleri (node:test)
   kimlik bilgisi şirket servisleri üzerinden SBM'den gelir.
 - Fotoğraf ve taranmış faturalar için OCR, ya da bayi yazılımından e-fatura (UBL) aktarımı.
 - Gerçek tarife ve vergi kalemleri; sunucu tarafı veritabanı, parolalı giriş, KVKK aydınlatma ve rıza kayıtları.
-- Tahsilat (POS) entegrasyonu; resmî poliçe PDF'i şirket sisteminden alınmalı.
+- Tahsilat için lisanslı bir ödeme kuruluşunun sanal POS'u ve 3D Secure. Kart bilgisi yalnızca ödeme
+  kuruluşunun güvenli alanına (iframe/hosted form) girilmeli, bu uygulamanın sunucusundan geçmemeli (PCI DSS).
+- Resmî poliçe PDF'i şirket sisteminden alınmalı.

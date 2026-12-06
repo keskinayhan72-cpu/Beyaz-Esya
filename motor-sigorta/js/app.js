@@ -22,7 +22,9 @@
     moto: svg('<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 10h5l4.5 6.5M8 10H6M14 10l1-3h3"/>'),
     offer: svg('<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/>'),
     search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
-    check: svg('<path d="m5 12 5 5 9-10"/>')
+    check: svg('<path d="m5 12 5 5 9-10"/>'),
+    card: svg('<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>'),
+    lock: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>')
   };
   const CANCEL_REASONS = ['Araç satışı iptal edildi', 'Müşteri vazgeçti', 'Hatalı düzenleme', 'Araç başka şirkette sigortalandı', 'Diğer'];
 
@@ -98,7 +100,7 @@
     const mk = (n, u, ins, veh, products, sel) => S.issueSale(s, {
       insured: { idNo: ins[0], name: ins[1], phone: ins[2] },
       vehicle: { brand: veh[0], model: veh[1], year: yr, cc: veh[2], value: veh[3], vin: veh[4], engineNo: veh[5], usage: veh[6] || 'hususi', plateCode: S.dealer(s, S.user(s, u).dealerId).plateCode },
-      products, ferdiKisi: 1, selection: sel || {}, paid: true, doc: { name: `proforma-${veh[4].slice(-6)}.pdf`, kind: 'proforma', thumb: '' }
+      products, ferdiKisi: 1, selection: sel || {}, card: { holder: ins[1], number: n % 2 ? '5555555555554444' : '4242424242424242', exp: '12/' + String(yr + 3).slice(2), cvv: '123', installments: 1 }, doc: { name: `proforma-${veh[4].slice(-6)}.pdf`, kind: 'proforma', thumb: '' }
     }, u, ago(n), at(n, 10 + (n % 6)));
     const same = { vin: { same: true }, engineNo: { same: true }, name: { same: true } };
 
@@ -192,7 +194,7 @@
       stage: 'upload', reading: false, doc: null, found: [], touched: [],
       data: { insured: { idNo: '', name: '', phone: '' },
         vehicle: { vin: '', engineNo: '', brand: '', model: '', year: today().slice(0, 4), cc: '', usage: 'hususi', value: '', plateCode: dealerOf(meUser().dealerId).plateCode } },
-      products: ['trafik', 'kasko'], ferdiKisi: 1, selection: {}, paid: false, saleId: null
+      products: ['trafik', 'kasko'], ferdiKisi: 1, selection: {}, saleId: null
     };
   }
 
@@ -452,8 +454,8 @@
       ${rows}
       <div class="paybar">
         <div class="top"><div class="total"><small>Toplam · BSMV dahil, 1 yıl</small><b>${esc(moneyText(total))}</b></div>
-        <label class="check"><input type="checkbox" id="paid"${d.paid ? ' checked' : ''}> Ödeme alındı</label></div>
-        <button class="big" id="issue" type="button">Poliçeyi kes</button>
+        <span class="paynote">${ICON.card}Kartla ödeme</span></div>
+        <button class="big" id="issue" type="button">${ICON.lock}Ödeme al ve poliçeyi kes</button>
         <div class="small" id="issue-err" style="color:var(--red);margin-top:6px"></div>
       </div>`;
     box.querySelectorAll('[data-prod]').forEach(c => {
@@ -465,7 +467,6 @@
     box.querySelectorAll('[data-alt]').forEach(sel => { sel.onchange = () => { draft.selection[sel.dataset.alt] = sel.value; renderOffer(); }; });
     const f2 = document.getElementById('ferdi2');
     if (f2) f2.onchange = () => { draft.ferdiKisi = f2.checked ? 2 : 1; renderOffer(); };
-    document.getElementById('paid').onchange = e => { draft.paid = e.target.checked; };
     document.getElementById('issue').onclick = issue;
   }
 
@@ -483,24 +484,111 @@
     return first;
   }
 
-  function issue() {
-    const d = draft, errBox = document.getElementById('issue-err');
+  function draftForm() {
+    const d = draft;
+    return { insured: d.data.insured, vehicle: d.data.vehicle, products: d.products, ferdiKisi: d.ferdiKisi, selection: d.selection, doc: d.doc };
+  }
+
+  function draftTotal() {
+    const d = draft;
+    const q = S.quote(state, { insured: d.data.insured, vehicle: d.data.vehicle, products: d.products, ferdiKisi: d.ferdiKisi });
+    return d.products.reduce((a, p) => {
+      const r = q.offers[p];
+      if (!r || r.error) return a;
+      const o = r.offers.find(x => x.insurerId === d.selection[p]) || r.offers[0];
+      return a + o.gross;
+    }, 0);
+  }
+
+  /* Kart formu (demo). Kart numarası yalnızca bu pencere açıkken bellekte durur, kaydedilmez. */
+  function payBody(amount, c, msg) {
+    const f = (k, label, input) => `<div class="f" data-c="${k}"><label for="c-${k}">${label}</label>${input}<div class="err"></div></div>`;
+    return `
+      <div class="pay-amount"><span>Tahsil edilecek</span><b>${esc(moneyText(amount))}</b><small>${esc(draft.data.insured.name || '')}</small></div>
+      ${msg ? `<div class="note warn" style="margin-bottom:12px">${esc(msg)}</div>` : ''}
+      <div class="pay-form">
+        ${f('holder', 'Kart üzerindeki ad soyad', `<input id="c-holder" name="holder" value="${esc(c.holder)}" autocomplete="off" autocapitalize="characters" spellcheck="false">`)}
+        ${f('number', 'Kart numarası', `<div class="card-in">${ICON.card}<input id="c-number" name="number" value="${esc(c.number)}" inputmode="numeric" autocomplete="off" maxlength="23" placeholder="0000 0000 0000 0000"><span class="brand" id="c-brand"></span></div>`)}
+        <div class="pay-row">
+          ${f('exp', 'Son kullanma', `<input id="c-exp" name="exp" value="${esc(c.exp)}" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="AA/YY">`)}
+          ${f('cvv', 'CVV', `<input id="c-cvv" name="cvv" value="${esc(c.cvv)}" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="•••" type="password">`)}
+        </div>
+        ${f('installments', 'Taksit', `<select id="c-installments" name="installments">${[1, 2, 3, 6].map(n => `<option value="${n}"${Number(c.installments) === n ? ' selected' : ''}>${n === 1 ? 'Tek çekim' : `${n} taksit · ${moneyText(amount / n)} / ay`}</option>`).join('')}</select>`)}
+      </div>
+      <p class="small muted pay-demo">${ICON.lock}<span>Demo: gerçek ödeme alınmaz, gerçek kart girmeyin. Test kartı <b class="nowrap">4242 4242 4242 4242</b>, ileri bir tarih ve herhangi 3 hane. <b class="nowrap">4000 0000 0000 0002</b> reddedilir.</span></p>`;
+  }
+
+  function bindPay(form) {
+    const num = form.querySelector('#c-number'), exp = form.querySelector('#c-exp'), brand = form.querySelector('#c-brand');
+    const showBrand = () => { brand.textContent = V.digits(num.value).length >= 2 ? V.cardBrand(num.value) : ''; };
+    num.oninput = () => { num.value = V.formatCardNo(num.value); showBrand(); };
+    exp.oninput = e => {
+      let v = V.digits(exp.value).slice(0, 4);
+      if (v.length > 2 || (v.length === 2 && e.inputType !== 'deleteContentBackward')) v = v.slice(0, 2) + '/' + v.slice(2);
+      exp.value = v;
+    };
+    form.querySelector('#c-cvv').oninput = e => { e.target.value = V.digits(e.target.value).slice(0, 4); };
+    form.querySelectorAll('[data-c] input, [data-c] select').forEach(i => i.addEventListener('input', () => {
+      const f = i.closest('.f'); f.classList.remove('bad'); f.querySelector('.err').textContent = '';
+    }));
+    showBrand();
+  }
+
+  function readCard(form) {
+    const g = n => form.querySelector('#c-' + n).value;
+    return { holder: g('holder'), number: g('number'), exp: g('exp'), cvv: g('cvv'), installments: Number(g('installments')) };
+  }
+
+  function markCard(form, errs) {
+    form.querySelectorAll('[data-c]').forEach(f => { const m = errs[f.dataset.c]; f.classList.toggle('bad', !!m); f.querySelector('.err').textContent = m || ''; });
+    const first = form.querySelector('[data-c].bad input');
+    if (first) first.focus();
+  }
+
+  async function issue() {
+    const errBox = document.getElementById('issue-err');
     errBox.textContent = '';
-    try {
-      const sl = S.issueSale(state, {
-        insured: d.data.insured, vehicle: d.data.vehicle, products: d.products, ferdiKisi: d.ferdiKisi,
-        selection: d.selection, paid: d.paid, doc: d.doc
-      }, me, today(), nowIso());
-      persist();
-      d.stage = 'done'; d.saleId = sl.id;
-      window.scrollTo(0, 0);
-      render();
-    } catch (e) {
-      if (e.fields) {
-        errBox.textContent = e.fields.products || `${Object.keys(e.fields).length} alanı düzeltin`;
-        showErrors(e.fields);
-      } else { errBox.textContent = e.message; toast(e.message, true); }
+    try { S.checkSale(state, draftForm(), me, today()); }
+    catch (e) {
+      if (e.fields) { errBox.textContent = e.fields.products || `${Object.keys(e.fields).length} alanı düzeltin`; showErrors(e.fields); }
+      else { errBox.textContent = e.message; toast(e.message, true); }
+      return;
     }
+    const amount = draftTotal();
+    let card = { holder: (draft.data.insured.name || '').toLocaleUpperCase('tr'), number: '', exp: '', cvv: '', installments: 1 }, msg = '';
+    for (;;) {
+      const form = await ask({
+        title: 'Kartla ödeme', ok: `${moneyText(amount)} öde ve kes`, body: payBody(amount, card, msg), bind: bindPay,
+        validate(fm) {
+          const errs = V.validateCard(readCard(fm), today());
+          markCard(fm, errs);
+          return Object.keys(errs).length ? 'Kart bilgilerini kontrol edin' : '';
+        }
+      });
+      if (!form) { toast('Ödeme alınmadı, poliçe kesilmedi'); return; }
+      card = readCard(form);
+      document.getElementById('dlg-body').innerHTML = '';
+      try {
+        const sl = S.issueSale(state, Object.assign(draftForm(), { card }), me, today(), nowIso());
+        card = null;
+        persist();
+        draft.stage = 'done'; draft.saleId = sl.id;
+        toast('Ödeme onaylandı, poliçeler kesildi');
+        window.scrollTo(0, 0);
+        render();
+        return;
+      } catch (e) {
+        if (e.cardFields || /kart|Kart/.test(e.message)) { msg = e.message; card.cvv = ''; await new Promise(r => setTimeout(r, 0)); continue; }
+        if (e.fields) { errBox.textContent = `${Object.keys(e.fields).length} alanı düzeltin`; showErrors(e.fields); }
+        else { errBox.textContent = e.message; toast(e.message, true); }
+        return;
+      }
+    }
+  }
+
+  function payText(pay) {
+    if (!pay) return '';
+    return `${pay.brand} •••• ${pay.last4} · ${pay.installments > 1 ? pay.installments + ' taksit' : 'tek çekim'} · ${moneyText(pay.amount)}`;
   }
 
   function viewDone() {
@@ -510,6 +598,7 @@
       html: `
       ${steps(3)}
       <div class="done"><div class="tick">${ICON.check}</div><h1>Poliçeler kesildi</h1><p style="margin-top:6px">${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · ${esc(sl.vehicle.plateCode)} il kodu</p>
+        ${sl.payment ? `<p class="paid-line">${ICON.card}<span>Ödeme alındı: ${esc(payText(sl.payment))}<small>${esc(sl.payment.ref)}</small></span></p>` : ''}
         <div class="items" style="margin-top:14px">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${esc(p.no)}</div></div><div class="act"><b class="money">${esc(moneyText(p.gross))}</b></div></div>`).join('')}</div>
         <div class="row" style="margin-top:16px"><a class="btn" href="#belge-${esc(sl.id)}">Poliçeleri yazdır</a><button class="ghost" id="again">Yeni poliçe</button></div>
       </div>
@@ -588,7 +677,7 @@
         <dt>Kullanım</dt><dd>${esc(P.USAGE[v.usage])}</dd>${v.value ? `<dt>Fatura bedeli</dt><dd>${money(v.value)}</dd>` : ''}</dl></div>
       <div class="card"><h2>Sigortalı</h2><dl class="dl">
         <dt>${ins.type === 'kurumsal' ? 'Vergi no' : 'T.C. kimlik'}</dt><dd>${esc(ins.idNo)}</dd><dt>${ins.type === 'kurumsal' ? 'Unvan' : 'Ad soyad'}</dt><dd>${esc(ins.name)}</dd>
-        <dt>Telefon</dt><dd class="nowrap">${esc(phoneTr(ins.phone))}</dd><dt>Basamak</dt><dd>${esc(sl.basamak)} · ${esc(sl.basamakSource)}</dd></dl></div>
+        <dt>Telefon</dt><dd class="nowrap">${esc(phoneTr(ins.phone))}</dd><dt>Basamak</dt><dd>${esc(sl.basamak)} · ${esc(sl.basamakSource)}</dd>${sl.payment ? `<dt>Ödeme</dt><dd>${esc(payText(sl.payment))}<br><span class="small muted">${esc(sl.payment.ref)}</span></dd>` : ''}</dl></div>
       <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Poliçeler</h2><span class="spacer"></span><a class="btn ghost sm" href="#belge-${esc(sl.id)}">Yazdır</a></div>
         <div class="items">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${esc(p.no)}</div>
           <div class="sub">${esc(dateTr(p.start))} – ${esc(dateTr(p.end))}${p.cancel ? ` · iptal ${esc(dateTr(p.cancel.date))}, iade ${esc(moneyText(p.cancel.refund))}` : ''}</div></div>

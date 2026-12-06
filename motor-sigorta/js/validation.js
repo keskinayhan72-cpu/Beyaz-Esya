@@ -125,8 +125,50 @@
     return e;
   }
 
+  /* ---------- Kart (demo ödeme) ---------- */
+  function luhn(n) {
+    var sum = 0, dbl = false;
+    for (var i = n.length - 1; i >= 0; i--) {
+      var d = Number(n[i]);
+      if (dbl) { d *= 2; if (d > 9) d -= 9; }
+      sum += d; dbl = !dbl;
+    }
+    return sum % 10 === 0;
+  }
+  function isValidCardNo(v) { var n = digits(v); return n.length >= 15 && n.length <= 19 && luhn(n); }
+  function cardBrand(v) {
+    var n = digits(v);
+    if (/^9792/.test(n)) return 'Troy';
+    if (/^4/.test(n)) return 'Visa';
+    if (/^(5[1-5]|2[2-7])/.test(n)) return 'Mastercard';
+    if (/^3[47]/.test(n)) return 'Amex';
+    return 'Kart';
+  }
+  function formatCardNo(v) { return digits(v).slice(0, 19).replace(/(\d{4})(?=\d)/g, '$1 '); }
+  /* "AA/YY" biçiminde; bu ay dahil geçerli. */
+  function isValidExpiry(v, today) {
+    var m = /^(\d{2})\s*\/?\s*(\d{2})$/.exec(String(v || '').trim());
+    if (!m) return false;
+    var mm = Number(m[1]), yy = 2000 + Number(m[2]);
+    if (mm < 1 || mm > 12) return false;
+    var ty = Number(today.slice(0, 4)), tm = Number(today.slice(5, 7));
+    return (yy > ty || (yy === ty && mm >= tm)) && yy <= ty + 20;
+  }
+  function validateCard(c, today) {
+    var e = {};
+    c = c || {};
+    if (!c.holder || String(c.holder).trim().length < 3) e.holder = 'Kart üzerindeki adı girin';
+    if (!isValidCardNo(c.number)) e.number = 'Kart numarası hatalı';
+    if (!isValidExpiry(c.exp, today)) e.exp = 'Son kullanma tarihi hatalı (AA/YY)';
+    var cvvLen = cardBrand(c.number) === 'Amex' ? 4 : 3;
+    if (digits(c.cvv).length !== cvvLen || String(c.cvv).trim().length !== cvvLen) e.cvv = 'CVV ' + cvvLen + ' haneli olmalı';
+    return e;
+  }
+
   var api = {
     digits: digits,
+    isValidCardNo: isValidCardNo, cardBrand: cardBrand, formatCardNo: formatCardNo,
+    isValidExpiry: isValidExpiry, validateCard: validateCard,
     isValidTckn: isValidTckn, makeTckn: makeTckn,
     isValidVkn: isValidVkn, makeVkn: makeVkn,
     insuredTypeOf: insuredTypeOf,

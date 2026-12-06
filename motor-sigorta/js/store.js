@@ -38,7 +38,7 @@
   function newState() {
     return {
       version: 2,
-      seq: { sale: 0, policy: 0 },
+      seq: { sale: 0, policy: 0, payment: 0 },
       dealers: [
         { id: 'd1', name: 'Uşak Motor (Demo)', plateCode: '64', vkn: V.makeVkn('876543210'), share: 40, active: true },
         { id: 'd2', name: 'Hız Motor (Demo)', plateCode: '34', vkn: V.makeVkn('765432109'), share: 35, active: true },
@@ -119,19 +119,45 @@
     });
   }
 
-  /*
-   * Poliçeyi kes. form: { dealerId?, insured, vehicle, products, ferdiKisi, selection:{product:insurerId}, paid:true, doc }
-   */
-  function issueSale(s, form, userId, today, nowIso) {
+  /* Kesim öncesi denetim (ödeme hariç): kullanıcı, bayi, alanlar, aynı şasiye yürürlükte poliçe. */
+  function checkSale(s, form, userId, today) {
     var u = user(s, userId) || fail('Kullanıcı bulunamadı');
     var dealerId = u.role === 'plasiyer' ? u.dealerId : form.dealerId;
     var d = dealer(s, dealerId) || fail('Bayi seçin');
     if (!d.active) fail('Bayi pasif');
     var errors = V.validateSale(form, today);
     if (Object.keys(errors).length) { var err = new Error('Eksik veya hatalı bilgi var'); err.fields = errors; throw err; }
-    if (!form.paid) fail('Ödemenin alındığını onaylayın');
     var dup = duplicateFor(s, form.vehicle.vin, form.products);
     if (dup.length) fail('Bu şasi için yürürlükte poliçe var: ' + dup.map(function (p) { return p.no; }).join(', '));
+    return { user: u, dealer: d };
+  }
+
+  /* Demo tahsilat: gerçek çekim yapmaz. Kart numarası saklanmaz, yalnızca son 4 hane tutulur. */
+  var DECLINE_CARD = '4000000000000002';
+  function chargeCard(s, card, amount, today, nowIso) {
+    if (!card) fail('Ödeme için kart bilgisi gerekli');
+    var errors = V.validateCard(card, today);
+    if (Object.keys(errors).length) { var err = new Error('Kart bilgisi hatalı'); err.cardFields = errors; throw err; }
+    var n = V.digits(card.number);
+    if (n === DECLINE_CARD) fail('Kart reddedildi: yetersiz bakiye (demo test kartı)');
+    var inst = [1, 2, 3, 6].indexOf(Number(card.installments)) >= 0 ? Number(card.installments) : 1;
+    s.seq.payment = (s.seq.payment || 0) + 1;
+    return {
+      method: 'kart', brand: V.cardBrand(n), last4: n.slice(-4),
+      holder: String(card.holder).trim().toLocaleUpperCase('tr'),
+      installments: inst, amount: P.round2(amount), at: nowIso,
+      ref: 'DEMO-ODM-' + today.slice(0, 4) + '-' + pad(s.seq.payment, 6)
+    };
+  }
+
+  /**
+   * Poliçeyi kes. form: { dealerId?, insured, vehicle, products, ferdiKisi, selection:{product:insurerId},
+   *   card:{holder, number, exp, cvv, installments}, doc }
+   * Toplam prim karttan (demo) tahsil edilir; ödeme onaylanmazsa poliçe kesilmez.
+   */
+  function issueSale(s, form, userId, today, nowIso) {
+    var chk = checkSale(s, form, userId, today), u = chk.user, d = chk.dealer;
+    if (!form.card) fail('Ödeme için kart bilgisi gerekli');
 
     var f = normalize(form);
     var q = quote(s, f);
@@ -143,6 +169,7 @@
       var o = r.offers.filter(function (x) { return x.insurerId === want; })[0] || r.offers[0];
       chosen.push(o);
     });
+    var payment = chargeCard(s, form.card, chosen.reduce(function (a, o) { return a + o.gross; }, 0), today, nowIso);
 
     s.seq.sale += 1;
     var sl = {
@@ -153,7 +180,8 @@
       basamak: q.basamak.basamak, basamakSource: q.basamak.source,
       ferdiKisi: f.products.indexOf('ferdi') >= 0 ? (Number(f.ferdiKisi) === 2 ? 2 : 1) : 0,
       doc: form.doc ? { name: form.doc.name, kind: form.doc.kind || '', thumb: form.doc.thumb || '' } : null,
-      status: 'plaka_bekliyor', note: '', correction: null, endorsements: [], policyIds: []
+      status: 'plaka_bekliyor', note: '', correction: null, endorsements: [], policyIds: [],
+      payment: payment
     };
     var start = today, end = P.addYears(today, 1);
     chosen.forEach(function (o) {
@@ -347,7 +375,7 @@
   var api = {
     STATUS: STATUS, CHECK_FIELDS: CHECK_FIELDS, PLATE_LATE_DAYS: PLATE_LATE_DAYS,
     newState: newState, user: user, dealer: dealer, sale: sale, policy: policy, salePolicies: salePolicies,
-    sbmBasamak: sbmBasamak, quote: quote, duplicateFor: duplicateFor, issueSale: issueSale, saleTotal: saleTotal,
+    sbmBasamak: sbmBasamak, quote: quote, duplicateFor: duplicateFor, checkSale: checkSale, issueSale: issueSale, DECLINE_CARD: DECLINE_CARD, saleTotal: saleTotal,
     registerPlate: registerPlate, resolveCorrection: resolveCorrection, cancelPolicy: cancelPolicy,
     visibleSales: visibleSales, daysWaiting: daysWaiting, report: report,
     updateInsurer: updateInsurer, updateDealer: updateDealer,

@@ -267,6 +267,26 @@ dialog::backdrop{background:rgba(5,10,30,.45)}
 .spin{width:44px;height:44px;border:4px solid var(--line);border-top-color:var(--cobalt);border-radius:50%;animation:sp 1s linear infinite;flex:none}
 @keyframes sp{to{transform:rotate(360deg)}}
 
+/* Kartla ödeme */
+.paynote{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--mute)}
+.paynote svg{width:20px;height:20px}
+#issue svg{width:20px;height:20px;margin-right:8px;vertical-align:-3px}
+.pay-amount{display:grid;gap:2px;text-align:center;background:var(--cobalt-soft);border-radius:16px;padding:14px;margin-bottom:14px}
+.pay-amount span{font-size:13px;font-weight:600;color:var(--cobalt-ink)}
+.pay-amount b{font:700 32px/1.1 "Space Grotesk",Inter,sans-serif}
+.pay-amount small{font-size:13px;color:var(--mute)}
+.pay-form{display:grid;gap:12px}
+.pay-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px}
+.card-in{position:relative}
+.card-in svg{position:absolute;left:14px;top:50%;width:22px;height:22px;transform:translateY(-50%);color:var(--mute);pointer-events:none}
+.card-in input{padding-left:46px;padding-right:96px;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.card-in .brand{position:absolute;right:14px;top:50%;transform:translateY(-50%);font-size:13px;font-weight:700;color:var(--cobalt-ink)}
+.pay-demo{display:flex;gap:8px;align-items:flex-start;margin:14px 0 0}
+.pay-demo svg{width:16px;height:16px;flex:none;margin-top:2px}
+.paid-line{display:flex;gap:10px;align-items:center;justify-content:center;margin:12px 0 0;font-size:14px;color:var(--ok);font-weight:600}
+.paid-line svg{width:22px;height:22px;flex:none}
+.paid-line small{display:block;font-weight:500;color:var(--mute)}
+#dlg{max-height:calc(100dvh - 16px);overflow:auto}
 @media (prefers-reduced-motion:reduce){#toast,.switch,.switch::before{transition:none}.spin{animation:none}}
 @media (max-width:560px){
   .grid{grid-template-columns:minmax(0,1fr)}
