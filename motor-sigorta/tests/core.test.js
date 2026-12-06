@@ -24,9 +24,15 @@ function form(over = {}) {
 
 /* Plasiyer talebi + ofisin manuel kesimi (teklif fiyatıyla). */
 let polNo = 1000;
+function kartState() { const s = S.newState(); s.settings.payMode = 'kart'; return s; }
 function issued(s, f, userId = 'u2', today = TODAY, now = NOW) {
   const sl = S.issueSale(s, f, userId, today, now);
-  const entries = {};
+  const entries = { paidConfirmed: true };
+  if (sl.paymentMode === 'link') {
+    const links = {};
+    S.linkGroups(s, sl).forEach(g => { links[g.insurerId] = 'https://odeme.demo-sigorta.test/p/' + sl.id + g.insurerId; });
+    S.sendPayLinks(s, sl.id, 'u1', links, now);
+  }
   S.salePolicies(s, sl).forEach(p => { entries[p.id] = { insurerId: p.insurerId, no: 'POL-' + (++polNo), gross: p.gross }; });
   return S.completeIssue(s, sl.id, 'u1', entries, today, now);
 }
@@ -141,7 +147,7 @@ test('poliçe kesme: plasiyer kendi bayisi için, il kodu ile, plaka bekler', ()
 });
 
 test('kesim talebi: ödeme alınır, ofis kuyruğuna düşer, ofis numara ve primi girer', () => {
-  const s = S.newState();
+  const s = kartState();
   const sl = S.issueSale(s, form(), 'u2', TODAY, NOW);
   assert.equal(sl.status, 'kesim_bekliyor');
   assert.ok(sl.payment && sl.payment.last4 === '4242');
@@ -172,7 +178,7 @@ test('kesim talebi: ödeme alınır, ofis kuyruğuna düşer, ofis numara ve pri
 });
 
 test('kesilemedi: gerekçe ister, dosya kapanır, iade gerekir, kazanç ve rapora girmez', () => {
-  const s = S.newState();
+  const s = kartState();
   const sl = S.issueSale(s, form(), 'u2', TODAY, NOW);
   assert.throws(() => S.rejectIssue(s, sl.id, 'u1', ' ', NOW), /Nedenini/);
   S.rejectIssue(s, sl.id, 'u1', 'Şirket riski kabul etmedi', NOW);
@@ -187,7 +193,7 @@ test('kesilemedi: gerekçe ister, dosya kapanır, iade gerekir, kazanç ve rapor
 });
 
 test('poliçe kesme engelleri: ödeme onayı, hatalı alan, aynı şasiye ikinci poliçe', () => {
-  const s = S.newState();
+  const s = kartState();
   assert.throws(() => S.issueSale(s, form({ card: null }), 'u2', TODAY, NOW), /kart/);
   try { S.issueSale(s, form({ vehicle: { vin: 'KISA', engineNo: '' } }), 'u2', TODAY, NOW); assert.fail(); }
   catch (e) { assert.ok(e.fields['vehicle.vin']); assert.ok(e.fields['vehicle.engineNo']); }
@@ -302,7 +308,7 @@ test('kart doğrulama: Luhn, son kullanma, CVV, marka', () => {
 });
 
 test('kartla ödeme: tutar toplam prim, yalnız son 4 hane saklanır, ret ve hatalı kart kesimi engeller', () => {
-  const s = S.newState();
+  const s = kartState();
   try { S.issueSale(s, form({ card: { holder: 'Selin Acar', number: '4242', exp: '12/28', cvv: '1' } }), 'u2', TODAY, NOW); assert.fail(); }
   catch (e) { assert.ok(e.cardFields.number); assert.ok(e.cardFields.cvv); }
   assert.throws(() => S.issueSale(s, form({ card: { holder: 'Selin Acar', number: S.DECLINE_CARD, exp: '12/28', cvv: '123' } }), 'u2', TODAY, NOW), /reddedildi/);
@@ -331,4 +337,42 @@ test('bayi kazancı: komisyonun bayi payı, poliçeye yazılır, iptalde düşer
   const rep = S.report(s, S.user(s, 'u2'), TODAY, TODAY);
   assert.equal(rep.length, 1);
   assert.equal(rep[0].dealerCommission, sum);
+});
+
+test('ödeme linki: talep, link gönderimi (SMS), ödeme onayıyla kesim', () => {
+  const s = S.newState();
+  assert.equal(S.payMode(s), 'link');
+  const sl = S.issueSale(s, form({ card: null, products: ['trafik', 'kasko', 'ferdi'], selection: { trafik: 'B', kasko: 'B', ferdi: 'A' } }), 'u2', TODAY, NOW);
+  assert.equal(sl.status, 'kesim_bekliyor');
+  assert.equal(sl.payStage, 'link_bekliyor');
+  assert.equal(sl.payment, null);
+  const groups = S.linkGroups(s, sl);
+  assert.deepEqual(groups.map(g => g.insurerId).sort(), ['A', 'B']);
+  assert.deepEqual(groups.find(g => g.insurerId === 'B').products, ['Zorunlu Trafik', 'Kasko']);
+  // link gönderilmeden kesilmez; plasiyer link gönderemez; http ve bozuk link reddedilir
+  assert.throws(() => S.completeIssue(s, sl.id, 'u1', { paidConfirmed: true }, TODAY, NOW), /linkini/);
+  assert.throws(() => S.sendPayLinks(s, sl.id, 'u2', {}, NOW), /ofis/);
+  try { S.sendPayLinks(s, sl.id, 'u1', { A: 'http://odeme.a.test/x', B: 'javascript:alert(1)' }, NOW); assert.fail(); }
+  catch (e) { assert.deepEqual(Object.keys(e.fields).sort(), ['A', 'B']); }
+  S.sendPayLinks(s, sl.id, 'u1', { A: 'https://odeme.sigorta-a.test/pay/123', B: 'https://pay.sigorta-b.test/x?y=1' }, NOW);
+  assert.equal(sl.payStage, 'odeme_bekliyor');
+  assert.equal(sl.messages.length, 2);
+  assert.match(sl.messages[0].text, /https:\/\//);
+  assert.equal(sl.payLinks.find(l => l.insurerId === 'B').host, 'pay.sigorta-b.test');
+  // ödeme onayı olmadan kesilmez
+  const entries = {};
+  S.salePolicies(s, sl).forEach(p => { entries[p.id] = { insurerId: p.insurerId, no: 'POL-' + p.id, gross: p.gross }; });
+  try { S.completeIssue(s, sl.id, 'u1', entries, TODAY, NOW); assert.fail(); } catch (e) { assert.ok(e.fields.paidConfirmed); }
+  S.completeIssue(s, sl.id, 'u1', { ...entries, paidConfirmed: true }, TODAY, NOW);
+  assert.equal(sl.status, 'plaka_bekliyor');
+  assert.equal(sl.payment.method, 'sirket_linki');
+  assert.equal(sl.payment.amount, S.saleTotal(s, sl));
+  // link modunda kesilemedi: alınmış ödeme yok, iade gerekmez
+  const sl2 = S.issueSale(s, form({ card: null, vehicle: { vin: 'MLHJF8811R5100231' } }), 'u2', TODAY, NOW);
+  S.rejectIssue(s, sl2.id, 'u1', 'Şirket kabul etmedi', NOW);
+  assert.equal(sl2.payment, null);
+  // ayar yalnız acentede
+  assert.throws(() => S.setPayMode(s, 'u2', 'kart', NOW), /acente/);
+  S.setPayMode(s, 'u1', 'kart', NOW);
+  assert.equal(S.payMode(s), 'kart');
 });

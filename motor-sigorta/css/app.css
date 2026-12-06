@@ -329,6 +329,33 @@ dialog::backdrop{background:rgba(5,10,30,.45)}
 #ic-ok svg{width:18px;height:18px;margin-right:6px;vertical-align:-3px}
 .item.pend{border-color:color-mix(in srgb,var(--cobalt) 45%,var(--line))}
 @media (max-width:760px){.pgrid{grid-template-columns:minmax(0,1fr)}.copybox pre{padding-right:0;padding-top:34px}}
+/* Şirket ödeme linki */
+.send-to{display:flex;gap:10px;align-items:center;background:var(--bg2);border-radius:12px;padding:10px 12px;margin:10px 0;font-size:13px;color:var(--mute)}
+.send-to svg{width:20px;height:20px;flex:none;color:var(--cobalt-ink)}
+.send-to b{display:block;font:700 18px "Space Grotesk",Inter,sans-serif;color:var(--ink)}
+.step-h{margin:16px 0 8px;font-size:16px}
+.linkform .f{margin-bottom:10px}
+.linkform label .muted{font-weight:500}
+#ic-send svg,.pl-btns svg{width:16px;height:16px;margin-right:6px;vertical-align:-3px}
+.links{display:grid;gap:10px;margin:10px 0}
+.paylink{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--bg)}
+.pl-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.pl-top .money{font:700 20px "Space Grotesk",Inter,sans-serif;white-space:nowrap}
+.pl-host{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 10px;font-size:14px;font-weight:600;color:var(--ok)}
+.pl-host svg{width:16px;height:16px}
+.pl-host span{word-break:break-all}
+.pl-host small{color:var(--mute);font-weight:500;margin-left:auto}
+.pl-btns{display:flex;flex-wrap:wrap;gap:8px}
+.pl-btns>*{flex:1 1 auto}
+.sms{background:var(--bg2);border-radius:12px;padding:10px 12px;margin:8px 0 0;word-break:break-word}
+.paid-ok{align-items:flex-start;line-height:1.4;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2)}
+.paid-ok:has(input:checked){border-color:var(--ok);background:var(--ok-soft);color:var(--ok)}
+.paymode{display:grid;gap:10px}
+.pm{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;margin:0}
+.pm.on{border-color:var(--cobalt);background:var(--cobalt-soft)}
+.pm input{margin-top:3px;flex:none}
+.pm b{display:block}
+.pm small{display:block;color:var(--mute);font-size:13px;margin-top:2px;font-weight:400}
 @media (prefers-reduced-motion:reduce){#toast,.switch,.switch::before{transition:none}.spin{animation:none}}
 @media (max-width:560px){
   .grid{grid-template-columns:minmax(0,1fr)}

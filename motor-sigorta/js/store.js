@@ -16,6 +16,8 @@
 
   var STATUS = {
     kesim_bekliyor: 'Ofiste kesiliyor',
+    link_bekliyor: 'Ödeme linki hazırlanıyor',
+    odeme_bekliyor: 'Müşteri ödemesi bekleniyor',
     red: 'Kesilemedi',
     talep: 'Kesim bekliyor',
     plaka_bekliyor: 'Plaka bekleniyor',
@@ -40,7 +42,7 @@
 
   function newState() {
     return {
-      version: 2,
+      version: 3,
       seq: { sale: 0, policy: 0, payment: 0 },
       dealers: [
         { id: 'd1', name: 'Uşak Motor (Demo)', plateCode: '64', vkn: V.makeVkn('876543210'), share: 40, active: true },
@@ -54,6 +56,9 @@
         { id: 'u4', name: 'Ceren — Yol Motosiklet', role: 'plasiyer', dealerId: 'd3' }
       ],
       tariff: P.defaultTariff(),
+      // Tahsilat: 'link' = sigorta şirketinin ödeme linki (müşteri kartını şirketin sayfasında girer),
+      //           'kart' = bayide acentenin sanal POS'u ile kartla ödeme.
+      settings: { payMode: 'link' },
       // Demo SBM kayıtları: daha önce poliçesi olan kişilerin basamağı. Listede olmayan → 4 (başlangıç).
       sbm: {},
       sales: [],
@@ -161,7 +166,8 @@
    */
   function issueSale(s, form, userId, today, nowIso) {
     var chk = checkSale(s, form, userId, today), u = chk.user, d = chk.dealer;
-    if (!form.card) fail('Ödeme için kart bilgisi gerekli');
+    var mode = payMode(s);
+    if (mode === 'kart' && !form.card) fail('Ödeme için kart bilgisi gerekli');
 
     var f = normalize(form);
     var q = quote(s, f);
@@ -173,7 +179,7 @@
       var o = r.offers.filter(function (x) { return x.insurerId === want; })[0] || r.offers[0];
       chosen.push(o);
     });
-    var payment = chargeCard(s, form.card, chosen.reduce(function (a, o) { return a + o.gross; }, 0), today, nowIso);
+    var payment = mode === 'kart' ? chargeCard(s, form.card, chosen.reduce(function (a, o) { return a + o.gross; }, 0), today, nowIso) : null;
 
     s.seq.sale += 1;
     var sl = {
@@ -185,7 +191,8 @@
       ferdiKisi: f.products.indexOf('ferdi') >= 0 ? (Number(f.ferdiKisi) === 2 ? 2 : 1) : 0,
       doc: form.doc ? { name: form.doc.name, kind: form.doc.kind || '', thumb: form.doc.thumb || '' } : null,
       status: 'kesim_bekliyor', note: '', correction: null, endorsements: [], policyIds: [],
-      payment: payment, requestedAt: nowIso, issuedAt: null
+      payment: payment, paymentMode: mode, payStage: mode === 'link' ? 'link_bekliyor' : '', payLinks: [], messages: [],
+      requestedAt: nowIso, issuedAt: null
     };
     chosen.forEach(function (o) {
       s.seq.policy += 1;
@@ -215,8 +222,11 @@
     if (u.role !== 'acente') fail('Poliçeyi ofis keser');
     var sl = sale(s, saleId) || fail('Dosya bulunamadı');
     if (sl.status !== 'kesim_bekliyor') fail('Bu dosyada kesim beklenmiyor');
+    var linkMode = sl.paymentMode === 'link';
+    if (linkMode && sl.payStage !== 'odeme_bekliyor') fail('Önce ödeme linkini müşteriye gönderin');
     var pols = salePolicies(s, sl).filter(function (p) { return p.status === 'talep'; });
     var errors = {};
+    if (linkMode && !(entries && entries.paidConfirmed)) errors.paidConfirmed = 'Müşterinin şirket sayfasında ödediğini kontrol edip işaretleyin';
     pols.forEach(function (p) {
       var e = (entries || {})[p.id] || {};
       if (!POLICY_NO_RE.test(String(e.no || '').trim())) errors[p.id + '.no'] = 'Şirketin verdiği poliçe numarasını girin';
@@ -237,6 +247,15 @@
       p.start = today; p.end = P.addYears(today, 1);
       p.status = 'aktif'; p.issuedBy = u.id; p.issuedAt = nowIso;
     });
+    if (linkMode) {
+      s.seq.payment = (s.seq.payment || 0) + 1;
+      sl.payment = {
+        method: 'sirket_linki', amount: P.round2(pols.reduce(function (a, p) { return a + p.gross; }, 0)), at: nowIso,
+        insurers: sl.payLinks.map(function (l) { return l.insurerName; }).join(', '),
+        ref: 'DEMO-ODM-' + today.slice(0, 4) + '-' + pad(s.seq.payment, 6)
+      };
+      sl.payStage = 'odendi';
+    }
     sl.status = 'plaka_bekliyor'; sl.issuedAt = nowIso; sl.note = '';
     addLog(s, u, 'Poliçeyi kesti (manuel)', sl.no, nowIso);
     return sl;
@@ -253,6 +272,65 @@
     sl.status = 'red'; sl.note = String(note).trim();
     if (sl.payment) sl.payment.refundNeeded = true;
     addLog(s, u, 'Kesilemedi', sl.no, nowIso);
+    return sl;
+  }
+
+  function payMode(s) { return (s.settings && s.settings.payMode) === 'kart' ? 'kart' : 'link'; }
+
+  function setPayMode(s, userId, mode, nowIso) {
+    var u = user(s, userId) || fail('Kullanıcı bulunamadı');
+    if (u.role !== 'acente') fail('Ayarları acente değiştirir');
+    if (mode !== 'link' && mode !== 'kart') fail('Tahsilat yöntemi hatalı');
+    s.settings = s.settings || {};
+    s.settings.payMode = mode;
+    addLog(s, u, 'Tahsilat yöntemi: ' + mode, '', nowIso);
+  }
+
+  /* Ödeme linki yalnızca https olabilir; müşteri alan adını görsün diye ayrıca saklanır. */
+  function parseLink(url) {
+    var m = /^https:\/\/([a-z0-9.-]+\.[a-z]{2,})(?::\d+)?(\/[^\s<>"']*)?$/i.exec(String(url || '').trim());
+    return m ? { url: String(url).trim(), host: m[1].toLowerCase() } : null;
+  }
+
+  /* Sigorta şirketi başına tutar: aynı şirketten birden çok ürün tek linkle ödenir. */
+  function linkGroups(s, sl) {
+    var g = {};
+    salePolicies(s, sl).forEach(function (p) {
+      if (p.status !== 'talep') return;
+      g[p.insurerId] = g[p.insurerId] || { insurerId: p.insurerId, insurerName: p.insurerName, amount: 0, products: [] };
+      g[p.insurerId].amount = P.round2(g[p.insurerId].amount + p.gross);
+      g[p.insurerId].products.push(P.PRODUCTS[p.product]);
+    });
+    return Object.keys(g).map(function (k) { return g[k]; });
+  }
+
+  function payMessage(s, sl, l) {
+    var d = dealer(s, sl.dealerId);
+    return 'Sayın ' + sl.insured.name + ', ' + sl.vehicle.brand + ' ' + sl.vehicle.model + ' için ' + l.insurerName + ' ' +
+      l.products.join(' + ') + ' poliçenizin ödeme sayfası: ' + l.url + ' Tutar: ' + l.amount.toFixed(2).replace('.', ',') +
+      ' TL. Kart bilgilerinizi yalnızca ' + l.host + ' sayfasına girin. ' + (d ? d.name : '') + ' / MotoSigortam';
+  }
+
+  /*
+   * Ofis, şirket sisteminde hazırladığı poliçenin ödeme linklerini girer; linkler müşteriye SMS ile gider (demoda kayda yazılır).
+   * links: { [insurerId]: url }. Tekrar çağrılırsa linkler güncellenir ve yeniden gönderilir.
+   */
+  function sendPayLinks(s, saleId, userId, links, nowIso) {
+    var u = user(s, userId) || fail('Kullanıcı bulunamadı');
+    if (u.role !== 'acente') fail('Ödeme linkini ofis gönderir');
+    var sl = sale(s, saleId) || fail('Dosya bulunamadı');
+    if (sl.status !== 'kesim_bekliyor' || sl.paymentMode !== 'link') fail('Bu dosyada ödeme linki beklenmiyor');
+    var groups = linkGroups(s, sl), errors = {};
+    groups.forEach(function (g) { if (!parseLink((links || {})[g.insurerId])) errors[g.insurerId] = 'https:// ile başlayan ödeme linkini yapıştırın'; });
+    if (Object.keys(errors).length) { var err = new Error('Ödeme linki hatalı'); err.fields = errors; throw err; }
+    sl.payLinks = groups.map(function (g) {
+      var pl = parseLink(links[g.insurerId]);
+      return { insurerId: g.insurerId, insurerName: g.insurerName, products: g.products, amount: g.amount, url: pl.url, host: pl.host, sentAt: nowIso };
+    });
+    sl.messages = sl.messages || [];
+    sl.payLinks.forEach(function (l) { sl.messages.push({ channel: 'sms', to: sl.insured.phone, text: payMessage(s, sl, l), at: nowIso }); });
+    sl.payStage = 'odeme_bekliyor';
+    addLog(s, u, 'Ödeme linki gönderdi', sl.no, nowIso);
     return sl;
   }
 
@@ -437,7 +515,7 @@
     try {
       var raw = root.localStorage && root.localStorage.getItem(STORAGE_KEY);
       var st = raw && JSON.parse(raw);
-      if (st && st.version === 2) return st;
+      if (st && st.version === 3) return st;
     } catch (e) { /* bozuk veri → yeni demo */ }
     return null;
   }
@@ -447,7 +525,8 @@
   var api = {
     STATUS: STATUS, CHECK_FIELDS: CHECK_FIELDS, PLATE_LATE_DAYS: PLATE_LATE_DAYS,
     newState: newState, user: user, dealer: dealer, sale: sale, policy: policy, salePolicies: salePolicies,
-    sbmBasamak: sbmBasamak, quote: quote, duplicateFor: duplicateFor, checkSale: checkSale, issueSale: issueSale, completeIssue: completeIssue, rejectIssue: rejectIssue, pendingIssues: pendingIssues, DECLINE_CARD: DECLINE_CARD, saleTotal: saleTotal, dealerEarning: dealerEarning, saleEarning: saleEarning,
+    sbmBasamak: sbmBasamak, quote: quote, duplicateFor: duplicateFor, checkSale: checkSale, issueSale: issueSale, completeIssue: completeIssue, sendPayLinks: sendPayLinks, linkGroups: linkGroups, parseLink: parseLink, payMessage: payMessage,
+    payMode: payMode, setPayMode: setPayMode, rejectIssue: rejectIssue, pendingIssues: pendingIssues, DECLINE_CARD: DECLINE_CARD, saleTotal: saleTotal, dealerEarning: dealerEarning, saleEarning: saleEarning,
     registerPlate: registerPlate, resolveCorrection: resolveCorrection, cancelPolicy: cancelPolicy,
     visibleSales: visibleSales, daysWaiting: daysWaiting, report: report,
     updateInsurer: updateInsurer, updateDealer: updateDealer,

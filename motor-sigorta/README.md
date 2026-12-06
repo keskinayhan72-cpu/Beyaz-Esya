@@ -29,23 +29,29 @@ Testler (Node 20+): `npm test`
 2. **Teklifi gör** — Zorunlu Trafik ve Kasko seçili gelir, Ferdi Kaza isteğe bağlıdır. Her ürün için en uygun
    şirket ve fiyat gösterilir, istenirse şirket değiştirilir. Hasarsızlık basamağı **beyan edilmez**, sigortalının
    kimliğinden sorgulanır (demoda taklit edilir: kayıt yoksa 4. basamak).
-3. **Ödeme al ve poliçeyi kes** — Düğmeye basınca ödeme penceresi açılır; müşteri kart üzerindeki adı, kart
-   numarasını, son kullanma tarihini ve CVV'yi girer, gerekirse taksit seçer (tek çekim, 2, 3, 6). Ödeme
-   onaylanınca talep **ofise** düşer; kart reddedilirse talep oluşmaz. Kart numarası ve CVV kaydedilmez, ofise de
-   gitmez; dosyada yalnızca kart markası, son 4 hane, taksit, tutar ve ödeme referansı tutulur. Demoda gerçek
-   çekim yoktur: test kartı `4242 4242 4242 4242` (ileri bir tarih, herhangi 3 hane), `4000 0000 0000 0002` reddedilir.
+3. **Poliçeyi kes** — Tahsilat yöntemine göre (acente Ayarlar → Tahsilat'tan seçer):
+   - **Şirket ödeme linki** (varsayılan): plasiyer kart almaz. Müşterinin telefonunu onaylayıp talebi ofise gönderir.
+     Ofis poliçeyi şirkette hazırlar, şirketin ödeme linkini müşteriye SMS ile gönderir; müşteri kartını şirketin
+     kendi sayfasında girer. Link plasiyerin dosyasında da görünür: müşteri mağazadaysa **Ödeme sayfasını aç**,
+     **WhatsApp**, **SMS** veya **Kopyala** ile ona iletilir. Linkte şirketin adresi kilit simgesiyle gösterilir.
+   - **Bayide kartla (acente sanal POS)**: müşteri kartını MotoSigortam ödeme penceresine girer (kart adı, numara,
+     son kullanma, CVV, taksit). Kart numarası ve CVV kaydedilmez, ofise gitmez; yalnızca marka, son 4 hane,
+     taksit, tutar ve referans tutulur. Demo test kartı `4242 4242 4242 4242`, `4000 0000 0000 0002` reddedilir.
 4. **Ofiste kesim** — Sigorta şirketlerinin servisi (API) bağlanana kadar poliçeyi ofis elle keser. Plasiyer
-   dosyayı "Ofiste kesiliyor" olarak görür. Poliçe numaraları gelince belgeleri yazdırır.
+   dosyayı "Ödeme linki hazırlanıyor", "Müşteri ödemesi bekleniyor" veya "Ofiste kesiliyor" olarak görür.
+   Poliçe numaraları gelince belgeleri yazdırır.
 
-**Ofis (acente) kesim ekranı** — İşler → **Kesilecek poliçeler**: ödemesi alınmış talepler, en eskisi üstte.
-**Kes**'e basınca:
+**Ofis (acente) kesim ekranı** — İşler → **Kesilecek poliçeler**, en eskisi üstte. Dosyayı açınca:
 - Şirket sistemine girilecek bütün bilgiler tek metinde (sigortalı, TCKN/VKN, telefon, araç, şasi, motor, il kodu,
-  fatura bedeli, basamak, ürün ve teklif, tahsilat) **Kopyala** ile alınır.
-- Her ürün için şirket, şirketin verdiği **poliçe numarası** ve kesilen **brüt prim** girilir (teklif primi hazır
-  gelir; şirket farklı fiyat verdiyse değiştirilir, komisyon ve bayi kazancı kesilen primden yeniden hesaplanır).
-  **Kesildi, kaydet** ile dosya "Plaka bekleniyor"a geçer.
-- Şirket kesmezse **Kesilemedi**: neden yazılır, bayi görür, müşteriye iade edilecek tutar gösterilir; şasi yeniden
-  teklif için serbest kalır.
+  fatura bedeli, basamak, ürün ve teklif) **Kopyala** ile alınır.
+- Link yönteminde: her sigorta şirketi için bir ödeme linki yapıştırılır (aynı şirketin ürünleri tek linkle ödenir;
+  yalnızca `https://` kabul edilir) ve **Linki müşteriye gönder** ile SMS gider. Gönderilen SMS metni dosyada görünür,
+  link değiştirilip tekrar gönderilebilir.
+- Ödeme şirket sisteminde görülünce her ürün için şirket, **poliçe numarası** ve kesilen **brüt prim** girilir,
+  "Müşteri ödemeyi şirketin sayfasında yaptı" işaretlenir, **Ödendi, kesildi** ile dosya "Plaka bekleniyor"a geçer.
+  Şirket farklı fiyat verdiyse prim değiştirilir; komisyon ve bayi kazancı kesilen primden yeniden hesaplanır.
+- Şirket kesmezse **Kesilemedi**: neden yazılır, bayi görür; bayide kartla alınmış ödeme varsa iade tutarı
+  gösterilir. Şasi yeniden teklif için serbest kalır.
 
 **Bayi kazancı** — Bayi, kestiği her poliçeden komisyon kazanır: acentenin şirketten aldığı komisyonun bayi payı
 kadarı (payı acente Ayarlar → Bayiler'den belirler, demoda %35–40). Plasiyer kazancı şuralarda görür:
@@ -97,6 +103,7 @@ tests/                Çekirdek testleri (node:test)
 
 ## Gerçek kullanıma geçiş için gerekenler
 
+- SMS için bir SMS sağlayıcısı (İYS kaydı ile); demoda SMS gönderilmez, metni dosyaya yazılır.
 - Talebin ofise gerçekten "gönderilmesi" için sunucu: demoda veriler aynı tarayıcıda tutulur, ofis ekranı
   aynı cihazda açılır. Gerçekte talepler sunucuda toplanır, ofise anlık bildirim (e-posta/SMS/panel) gider.
 - Sigorta şirketlerinin teklif/poliçe/zeyilname web servisleri ve acente yetkisi (gelince ofiste elle kesim kalkar). Basamak, hasar geçmişi ve

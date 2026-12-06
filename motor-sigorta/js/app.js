@@ -47,6 +47,7 @@
   const phoneTr = p => p && p.length === 10 ? `0${p.slice(0, 3)} ${p.slice(3, 6)} ${p.slice(6, 8)} ${p.slice(8)}` : (p || '');
   const prodName = p => P.PRODUCTS[p] || p;
   const chip = (st, extra) => `<span class="chip ${esc(st)}">${esc(extra || S.STATUS[st] || st)}</span>`;
+  const saleChip = sl => sl.status === 'kesim_bekliyor' && sl.payStage && sl.payStage !== 'odendi' ? chip('kesim_bekliyor', S.STATUS[sl.payStage]) : chip(sl.status);
   const plateText = v => v.plate || `${v.plateCode} · plaka bekleniyor`;
   const getPath = (o, p) => p.split('.').reduce((a, k) => a == null ? a : a[k], o);
   const setPath = (o, p, v) => { const ks = p.split('.'), last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; };
@@ -109,8 +110,12 @@
       vehicle: { brand: veh[0], model: veh[1], year: yr, cc: veh[2], value: veh[3], vin: veh[4], engineNo: veh[5], usage: veh[6] || 'hususi', plateCode: S.dealer(s, S.user(s, u).dealerId).plateCode },
       products, ferdiKisi: 1, selection: sel || {}, card: { holder: ins[1], number: n % 2 ? '5555555555554444' : '4242424242424242', exp: '12/' + String(yr + 3).slice(2), cvv: '123', installments: 1 }, doc: { name: `proforma-${veh[4].slice(-6)}.pdf`, kind: 'proforma', thumb: '' }
       }, u, ago(n), at(n, 10 + (n % 6)));
+      if (pending === 'link') return sl;
+      const links = {};
+      S.linkGroups(s, sl).forEach(g => { links[g.insurerId] = `https://odeme.demo-sigorta-${g.insurerId.toLowerCase()}.test/p/${sl.no}`; });
+      S.sendPayLinks(s, sl.id, 'u1', links, at(n, 10 + (n % 6)));
       if (pending) return sl;
-      const entries = {};
+      const entries = { paidConfirmed: true };
       S.salePolicies(s, sl).forEach(p => { entries[p.id] = { insurerId: p.insurerId, no: `${p.insurerId}${yr}${++polSeq}`, gross: p.gross }; });
       return S.completeIssue(s, sl.id, 'u1', entries, ago(n), at(n, 11 + (n % 6)));
     };
@@ -126,7 +131,7 @@
     const ferdi = S.salePolicies(s, s5).find(p => p.product === 'ferdi');
     S.cancelPolicy(s, ferdi.id, 'u1', ago(4), 'Müşteri vazgeçti', at(4, 14));
     mk(1, 'u2', [V.makeTckn('826193547'), 'Elif Aydın', '05336667788'], ['Vespa', 'Primavera 150', 155, 240000, 'ZAPMA1100S0123456', 'M73E-0123456'], ['trafik', 'kasko']);
-    mk(0, 'u3', [V.makeTckn('193746258'), 'Murat Koç', '05069998877'], ['Honda', 'CB 650R', 649, 520000, 'JH2RH0610SK000321', 'RH06E-000321'], ['trafik', 'kasko'], null, true);
+    mk(0, 'u3', [V.makeTckn('193746258'), 'Murat Koç', '05069998877'], ['Honda', 'CB 650R', 649, 520000, 'JH2RH0610SK000321', 'RH06E-000321'], ['trafik', 'kasko'], null, 'link');
     mk(0, 'u2', [V.makeTckn('547281936'), 'Can Öztürk', '05358884422'], ['Yamaha', 'MT-07', 689, 455000, 'JYARM321000012345', 'M413E-012345'], ['trafik', 'kasko', 'ferdi'], null, true);
     return s;
   }
@@ -440,6 +445,7 @@
     const d = draft;
     const q = S.quote(state, { insured: d.data.insured, vehicle: d.data.vehicle, products: P.PRODUCT_ORDER, ferdiKisi: d.ferdiKisi });
     let total = 0, earnTotal = 0;
+    const linkMode = S.payMode(state) === 'link';
     const dealerId = meUser().dealerId, share = dealerOf(dealerId).share || 0;
     const earnOf = o => S.dealerEarning(state, dealerId, o.commission);
     const rows = P.PRODUCT_ORDER.map(p => {
@@ -470,8 +476,8 @@
       ${rows}
       <div class="paybar">
         <div class="top"><div class="total"><small>Toplam · BSMV dahil, 1 yıl</small><b>${esc(moneyText(total))}</b></div>
-        ${hideEarn ? `<span class="paynote">${ICON.card}Kartla ödeme</span>` : `<div class="earnbox"><small>Kazancınız · %${esc(share)} pay</small><b>${esc(moneyText(earnTotal))}</b></div>`}</div>
-        <button class="big" id="issue" type="button">${ICON.lock}Ödeme al ve poliçeyi kes</button>
+ ${hideEarn ? `<span class="paynote">${linkMode ? ICON.send + 'Şirket ödeme linki' : ICON.card + 'Kartla ödeme'}</span>` : `<div class="earnbox"><small>Kazancınız · %${esc(share)} pay</small><b>${esc(moneyText(earnTotal))}</b></div>`}</div>
+        <button class="big" id="issue" type="button">${linkMode ? ICON.send + 'Poliçeyi kes' : ICON.lock + 'Ödeme al ve poliçeyi kes'}</button>
         <div class="small" id="issue-err" style="color:var(--red);margin-top:6px"></div>
       </div>`;
     box.querySelectorAll('[data-prod]').forEach(c => {
@@ -574,6 +580,7 @@
       return;
     }
     const amount = draftTotal();
+    if (S.payMode(state) === 'link') return issueLink(amount, errBox);
     let card = { holder: (draft.data.insured.name || '').toLocaleUpperCase('tr'), number: '', exp: '', cvv: '', installments: 1 }, msg = '';
     for (;;) {
       const form = await ask({
@@ -605,8 +612,33 @@
     }
   }
 
+  /* Şirket ödeme linki: kart bayide alınmaz; ofis şirketin linkini müşteriye SMS ile gönderir. */
+  async function issueLink(amount, errBox) {
+    const phone = phoneTr(V.normalizePhone(draft.data.insured.phone));
+    const ok = await ask({
+      title: 'Poliçe ofise gönderilsin mi?', ok: 'Gönder',
+      body: `<div class="pay-amount"><span>Ödenecek</span><b>${esc(moneyText(amount))}</b><small>${esc(draft.data.insured.name || '')}</small></div>
+        <p>Ofis poliçeyi sigorta şirketinde hazırlar, şirketin <b>ödeme linkini</b> müşterinin telefonuna SMS ile gönderir. Müşteri kartını şirketin güvenli sayfasında girer.</p>
+        <p class="send-to">${ICON.send}<span>SMS gidecek numara<b>${esc(phone)}</b></span></p>
+        <p class="small muted">Numara yanlışsa Vazgeç'e basıp Telefon alanını düzeltin.</p>`
+    });
+    if (!ok) return;
+    try {
+      const sl = S.issueSale(state, draftForm(), me, today(), nowIso());
+      persist();
+      draft.stage = 'done'; draft.saleId = sl.id;
+      toast('Talep ofise iletildi');
+      window.scrollTo(0, 0);
+      render();
+    } catch (e) {
+      if (e.fields) { errBox.textContent = `${Object.keys(e.fields).length} alanı düzeltin`; showErrors(e.fields); }
+      else { errBox.textContent = e.message; toast(e.message, true); }
+    }
+  }
+
   function payText(pay) {
     if (!pay) return '';
+    if (pay.method === 'sirket_linki') return `Şirket ödeme linki · ${pay.insurers} · ${moneyText(pay.amount)}`;
     return `${pay.brand} •••• ${pay.last4} · ${pay.installments > 1 ? pay.installments + ' taksit' : 'tek çekim'} · ${moneyText(pay.amount)}`;
   }
 
@@ -616,10 +648,12 @@
     return {
       html: `
       ${steps(3)}
-      <div class="done"><div class="tick">${ICON.check}</div><h1>Ödeme alındı, poliçe ofise gönderildi</h1>
+      <div class="done"><div class="tick">${ICON.check}</div><h1>${sl.payment ? 'Ödeme alındı, poliçe ofise gönderildi' : 'Poliçe ofise gönderildi'}</h1>
         <p style="margin-top:6px">${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · ${esc(sl.vehicle.plateCode)} il kodu</p>
         ${sl.payment ? `<p class="paid-line">${ICON.card}<span>Ödeme alındı: ${esc(payText(sl.payment))}<small>${esc(sl.payment.ref)}</small></span></p>` : ''}
-        <div class="sent-box">${ICON.send}<span><b>Talep ${esc(sl.no)} ofiste</b>Ofis poliçeyi sigorta şirketinde keser. Poliçe numaraları gelince <b>Poliçelerim</b>'de görünür, belgeleri oradan yazdırırsınız.</span></div>
+        <div class="sent-box">${ICON.send}<span><b>Talep ${esc(sl.no)} ofiste</b>${sl.paymentMode === 'link'
+          ? `Ofis poliçeyi sigorta şirketinde hazırlayıp ödeme linkini <b class="nowrap">${esc(phoneTr(sl.insured.phone))}</b> numarasına SMS ile gönderecek. Müşteri kartını şirketin sayfasında girer; ödeme yapılınca poliçe kesilir. Link gelince <b>Poliçelerim</b>'den müşteriye siz de gösterebilirsiniz.`
+          : `Ofis poliçeyi sigorta şirketinde keser. Poliçe numaraları gelince <b>Poliçelerim</b>'de görünür, belgeleri oradan yazdırırsınız.`}</span></div>
         ${hideEarn ? '' : `<div class="earn-banner">${ICON.coin}<span>Bu satıştan tahmini kazancınız<b>${esc(moneyText(S.saleEarning(state, sl)))}</b></span></div>`}
         <div class="items" style="margin-top:14px">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · teklif</div>${hideEarn ? '' : `<div class="sub earn-sub">Kazancınız ${esc(moneyText(p.dealerCommission))}</div>`}</div><div class="act"><b class="money">${esc(moneyText(p.gross))}</b>${chip(p.status)}</div></div>`).join('')}</div>
         <div class="row" style="margin-top:16px"><a class="btn ghost" href="#dosya-${esc(sl.id)}">Dosyayı aç</a><button id="again">Yeni poliçe</button></div>
@@ -641,7 +675,7 @@
       `Plaka: ${v.plateCode} il kodu (sıfır araç, plaka sonra zeyilname)` + (v.value ? ` · Fatura bedeli: ${moneyText(v.value)}` : ''),
       `Basamak: ${sl.basamak}` + (sl.doc ? ` · Belge: ${sl.doc.name}` : ''),
       ...pols.map(p => `${prodName(p.product)}: ${p.insurerName} · teklif ${moneyText(p.gross)}` + (p.product === 'ferdi' ? ` · ${sl.ferdiKisi === 2 ? 'sürücü + yolcu' : 'sürücü'}` : '')),
-      sl.payment ? `Tahsilat: ${payText(sl.payment)} · ${sl.payment.ref} (müşteriden alındı)` : ''
+      sl.payment ? `Tahsilat: ${payText(sl.payment)} · ${sl.payment.ref} (müşteriden alındı)` : sl.paymentMode === 'link' ? 'Tahsilat: şirket ödeme linki (müşteri kartla şirketin sayfasında öder)' : ''
     ].filter(Boolean).join('\n');
   }
 
@@ -674,7 +708,7 @@
       <div><b><a href="#dosya-${esc(sl.id)}" style="color:inherit;text-decoration:none">${esc(sl.insured.name)}</a></b>
         <div class="sub">${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · <span class="nowrap">${esc(plateText(sl.vehicle))}</span></div>
         <div class="sub">${esc(dateTr(localDay(sl.createdAt)))}${isAgency() ? ' · ' + esc(dealerOf(sl.dealerId).name) : ''} · ${money(S.saleTotal(state, sl))}${hideEarn ? '' : ` · <span class="earn-sub">kazanç ${esc(moneyText(S.saleEarning(state, sl)))}</span>`}</div></div>
-      <div class="act">${late ? chip('late', `${waitDays} gündür plaka yok`) : chip(sl.status)}
+      <div class="act">${late ? chip('late', `${waitDays} gündür plaka yok`) : saleChip(sl)}
         ${sl.status === 'plaka_bekliyor' ? `<button class="sm" data-plate="${esc(sl.id)}">Ruhsat geldi</button>` : ''}</div>
     </div>`;
   }
@@ -734,9 +768,9 @@
     const pols = S.salePolicies(state, sl);
     const v = sl.vehicle, ins = sl.insured;
     const html = `
-      <div class="head"><div><h1>${esc(ins.name)}</h1><p>${esc(sl.no)} · ${esc(dealerOf(sl.dealerId).name)} · ${esc(dateTr(localDay(sl.createdAt)))}</p></div>${chip(sl.status)}</div>
+      <div class="head"><div><h1>${esc(ins.name)}</h1><p>${esc(sl.no)} · ${esc(dealerOf(sl.dealerId).name)} · ${esc(dateTr(localDay(sl.createdAt)))}</p></div>${saleChip(sl)}</div>
       ${sl.note ? `<div class="note warn" style="margin-bottom:16px"><b>${sl.status === 'red' ? 'Ofis poliçeyi kesemedi' : 'Acente düzeltmeyi geri çevirdi'}:</b> ${esc(sl.note)}${sl.status === 'red' && sl.payment ? `<br>Müşteriye ${esc(moneyText(sl.payment.amount))} iade edilmeli (${esc(sl.payment.ref)}).` : ''}</div>` : ''}
-      ${sl.status === 'kesim_bekliyor' ? (agency ? issueCard(sl, pols) : `<div class="sent-box" style="margin-bottom:16px">${ICON.send}<span><b>Ofiste kesiliyor</b>Talep ${esc(dateTr(localDay(sl.requestedAt)))} tarihinde gönderildi. Ofis poliçeyi kesince numaralar burada görünür.</span></div>`) : ''}
+      ${sl.status === 'kesim_bekliyor' ? (agency ? issueCard(sl, pols) : dealerPendingBox(sl)) : ''}
       ${sl.status === 'plaka_bekliyor' ? `<a class="btn big" href="#ruhsat-${esc(sl.id)}" style="margin-bottom:16px">Ruhsat geldi, plakayı gir</a>` : ''}
       ${sl.status === 'duzeltme' ? `<div class="card" style="border-color:var(--red)"><h2>Düzeltme acentede</h2><p class="small muted">${esc(sl.correction.requestedBy)} ruhsatta farklılık bildirdi:</p>${corrDiff(sl.correction)}
         ${agency ? '<div class="row"><button id="c-ok">Onayla, zeyilname kes</button><button class="ghost" id="c-no">Geri çevir</button></div>' : '<p class="small">Acente onaylayınca zeyilname kesilir.</p>'}</div>` : ''}
@@ -764,24 +798,89 @@
         };
         view.querySelectorAll('[data-cancel]').forEach(b => { b.onclick = () => cancelDialog(S.policy(state, b.dataset.cancel)); });
         bindIssueCard(sl);
+        if (!document.getElementById('issue-card')) bindPayLinks(sl);
       }
     };
   }
 
-  /* Ofis: talebi şirket sisteminde elle kesip sonucu girer. */
+  /* Ödeme linkleri: müşteriye açtırmak / WhatsApp / SMS ile göndermek / kopyalamak için. */
+  function payLinksBox(sl) {
+    const tel = V.normalizePhone(sl.insured.phone);
+    return `<div class="links">${sl.payLinks.map((l, i) => {
+      const msg = S.payMessage(state, sl, l);
+      return `<div class="paylink">
+        <div class="pl-top"><div><b>${esc(l.insurerName)}</b><div class="sub">${esc(l.products.join(' + '))}</div></div><b class="money">${esc(moneyText(l.amount))}</b></div>
+        <div class="pl-host">${ICON.lock}<span>${esc(l.host)}</span><small>${esc(timeAgo(l.sentAt))} SMS gönderildi</small></div>
+        <div class="pl-btns">
+          <a class="btn sm" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Ödeme sayfasını aç</a>
+          <a class="btn ghost sm" href="https://wa.me/90${esc(tel)}?text=${esc(encodeURIComponent(msg))}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+          <a class="btn ghost sm" href="sms:+90${esc(tel)}?body=${esc(encodeURIComponent(msg))}">SMS</a>
+          <button type="button" class="ghost sm" data-copy-link="${i}">${ICON.copy}Kopyala</button>
+        </div></div>`;
+    }).join('')}</div>`;
+  }
+
+  function bindPayLinks(sl) {
+    view.querySelectorAll('[data-copy-link]').forEach(b => {
+      b.onclick = async () => {
+        const url = sl.payLinks[Number(b.dataset.copyLink)].url;
+        try { await navigator.clipboard.writeText(url); toast('Link kopyalandı'); } catch (e) { prompt('Linki kopyalayın', url); }
+      };
+    });
+  }
+
+  function dealerPendingBox(sl) {
+    if (sl.paymentMode === 'link' && sl.payStage === 'odeme_bekliyor') {
+      return `<div class="card issue-card"><div class="sec">${ICON.card}<h2>Müşteri ödemesi bekleniyor</h2></div>
+        <p class="small muted">Ofis ödeme linkini <b class="nowrap">${esc(phoneTr(sl.insured.phone))}</b> numarasına SMS ile gönderdi. Müşteri kartını şirketin sayfasında girer; mağazadaysa linki onun telefonunda açtırabilir veya WhatsApp ile yeniden gönderebilirsiniz. Ödeme yapılınca ofis poliçeyi keser.</p>
+        ${payLinksBox(sl)}
+        <p class="small muted pay-demo">${ICON.lock}<span>Kart bilgisini müşteri yalnızca kilit simgesinin yanındaki şirket adresinde girer. Kart bilgisini siz almayın, yazmayın.</span></p></div>`;
+    }
+    const txt = sl.paymentMode === 'link'
+      ? 'Ofis poliçeyi şirkette hazırlıyor; ödeme linki müşteriye SMS ile gidecek ve burada da görünecek.'
+      : 'Ofis poliçeyi kesince numaralar burada görünür.';
+    return `<div class="sent-box" style="margin-bottom:16px">${ICON.send}<span><b>Ofiste kesiliyor</b>Talep ${esc(dateTr(localDay(sl.requestedAt)))} tarihinde gönderildi. ${txt}</span></div>`;
+  }
+
+  /* Ofis: talebi şirket sisteminde elle hazırlar; ödeme linkini gönderir, ödeme gelince poliçe no ve primi girer. */
   function issueCard(sl, pols) {
-    const ins = state.tariff.insurers;
-    return `<div class="card issue-card" id="issue-card"><div class="sec">${ICON.send}<h2>Kesim talebi</h2><span class="spacer"></span><span class="small muted">${esc(dateTr(localDay(sl.requestedAt)))} · ${esc(dealerOf(sl.dealerId).name)}</span></div>
-      <p class="small muted">1. Bilgileri kopyalayıp sigorta şirketinin sisteminde poliçeyi kesin. 2. Şirketin verdiği poliçe numarasını ve kesilen primi aşağıya yazın.</p>
-      <div class="copybox"><pre id="itext">${esc(issueText(sl))}</pre><button type="button" class="ghost sm" id="icopy">${ICON.copy}Kopyala</button></div>
-      ${pols.filter(p => p.status === 'talep').map(p => `<div class="pform" data-p="${esc(p.id)}"><h3>${esc(prodName(p.product))} <span class="small muted">teklif ${esc(p.insurerName)} · ${esc(moneyText(p.gross))}</span></h3>
+    const ins = state.tariff.insurers, linkMode = sl.paymentMode === 'link';
+    const linkForm = (btn) => `<div class="linkform">${S.linkGroups(state, sl).map(g => {
+      const cur = (sl.payLinks || []).find(l => l.insurerId === g.insurerId);
+      return `<div class="f" data-f="${esc(g.insurerId)}"><label>${esc(g.insurerName)} ödeme linki <span class="muted">· ${esc(g.products.join(' + '))} · ${esc(moneyText(g.amount))}</span></label>
+        <input data-link="${esc(g.insurerId)}" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://" value="${esc(cur ? cur.url : '')}"><div class="err"></div></div>`;
+    }).join('')}
+      <p class="send-to">${ICON.send}<span>SMS gidecek numara<b>${esc(phoneTr(sl.insured.phone))}</b></span></p>
+      <button type="button" id="ic-send">${ICON.send}${btn}</button></div>`;
+    const polForm = `${pols.filter(p => p.status === 'talep').map(p => `<div class="pform" data-p="${esc(p.id)}"><h3>${esc(prodName(p.product))} <span class="small muted">teklif ${esc(p.insurerName)} · ${esc(moneyText(p.gross))}</span></h3>
         <div class="pgrid">
           <div class="f" data-f="${esc(p.id)}.insurerId"><label>Şirket</label><select data-k="insurerId">${ins.map(i => `<option value="${esc(i.id)}"${i.id === p.insurerId ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select><div class="err"></div></div>
           <div class="f" data-f="${esc(p.id)}.no"><label>Poliçe no</label><input data-k="no" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Şirketin verdiği no"><div class="err"></div></div>
           <div class="f" data-f="${esc(p.id)}.gross"><label>Brüt prim (TL)</label><input data-k="gross" inputmode="decimal" value="${esc(Number(p.gross).toFixed(2).replace('.', ','))}"><div class="err"></div></div>
         </div></div>`).join('')}
-      <div class="row" style="margin-top:6px"><button id="ic-ok">${ICON.check}Kesildi, kaydet</button><button class="ghost" id="ic-no">Kesilemedi</button></div>
-    </div>`;
+      ${linkMode ? `<div class="f" data-f="paidConfirmed" style="margin-top:12px"><label class="check paid-ok"><input type="checkbox" id="ic-paid"> Müşteri ödemeyi şirketin sayfasında yaptı (şirket sisteminde kontrol ettim)</label><div class="err"></div></div>` : ''}`;
+    let body;
+    if (linkMode && sl.payStage === 'link_bekliyor') {
+      body = `<p class="small muted">1. Bilgileri kopyalayıp şirket sisteminde poliçeyi hazırlayın. 2. Şirketin verdiği <b>ödeme linkini</b> yapıştırıp müşteriye gönderin. Müşteri ödeyince bu ekrandan poliçe numarasını girersiniz.</p>
+        <div class="copybox"><pre id="itext">${esc(issueText(sl))}</pre><button type="button" class="ghost sm" id="icopy">${ICON.copy}Kopyala</button></div>
+        <h3 class="step-h">Ödeme linki</h3>${linkForm('Linki müşteriye gönder')}
+        <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="ghost" id="ic-no">Kesilemedi</button></div>`;
+    } else if (linkMode) {
+      const last = (sl.messages || []).slice(-sl.payLinks.length);
+      body = `<p class="small muted">Ödeme linki gönderildi. Şirket sisteminde ödemeyi görünce poliçe numarasını ve primi girin.</p>
+        <div class="copybox"><pre id="itext">${esc(issueText(sl))}</pre><button type="button" class="ghost sm" id="icopy">${ICON.copy}Kopyala</button></div>
+        ${payLinksBox(sl)}
+        <details class="small" style="margin:4px 0 6px"><summary style="cursor:pointer;font-weight:600">Gönderilen SMS</summary>${last.map(m => `<p class="sms">${esc(m.text)}</p>`).join('')}</details>
+        <details class="small" style="margin:0 0 6px"><summary style="cursor:pointer;font-weight:600">Linki değiştir / tekrar gönder</summary>${linkForm('Tekrar gönder')}</details>
+        <h3 class="step-h">Poliçe bilgileri</h3>${polForm}
+        <div class="row" style="margin-top:6px"><button id="ic-ok">${ICON.check}Ödendi, kesildi</button><button class="ghost" id="ic-no">Kesilemedi</button></div>`;
+    } else {
+      body = `<p class="small muted">1. Bilgileri kopyalayıp sigorta şirketinin sisteminde poliçeyi kesin. 2. Şirketin verdiği poliçe numarasını ve kesilen primi aşağıya yazın.</p>
+        <div class="copybox"><pre id="itext">${esc(issueText(sl))}</pre><button type="button" class="ghost sm" id="icopy">${ICON.copy}Kopyala</button></div>
+        ${polForm}
+        <div class="row" style="margin-top:6px"><button id="ic-ok">${ICON.check}Kesildi, kaydet</button><button class="ghost" id="ic-no">Kesilemedi</button></div>`;
+    }
+    return `<div class="card issue-card" id="issue-card"><div class="sec">${ICON.send}<h2>Kesim talebi</h2><span class="spacer"></span><span class="small muted">${esc(dateTr(localDay(sl.requestedAt)))} · ${esc(dealerOf(sl.dealerId).name)}</span></div>${body}</div>`;
   }
 
   function bindIssueCard(sl) {
@@ -793,8 +892,21 @@
       catch (e) { const r = document.createRange(); r.selectNodeContents(document.getElementById('itext')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Metin seçildi, kopyalayın'); }
     };
     card.querySelectorAll('input,select').forEach(i => i.addEventListener('input', () => { const f = i.closest('.f'); f.classList.remove('bad'); f.querySelector('.err').textContent = ''; }));
-    document.getElementById('ic-ok').onclick = () => {
-      const entries = {};
+    bindPayLinks(sl);
+    const send = document.getElementById('ic-send');
+    if (send) send.onclick = () => {
+      const links = {};
+      card.querySelectorAll('[data-link]').forEach(i => { links[i.dataset.link] = i.value; });
+      try { S.sendPayLinks(state, sl.id, me, links, nowIso()); persist(); toast('Ödeme linki müşteriye SMS ile gönderildi'); render(); }
+      catch (e) {
+        if (!e.fields) return toast(e.message, true);
+        card.querySelectorAll('.linkform .f').forEach(f => { const m = e.fields[f.dataset.f]; f.classList.toggle('bad', !!m); f.querySelector('.err').textContent = m || ''; });
+      }
+    };
+    const okBtn = document.getElementById('ic-ok');
+    if (okBtn) okBtn.onclick = () => {
+      const paid = document.getElementById('ic-paid');
+      const entries = { paidConfirmed: paid ? paid.checked : false };
       card.querySelectorAll('[data-p]').forEach(pf => {
         const g = k => pf.querySelector(`[data-k="${k}"]`).value;
         entries[pf.dataset.p] = { insurerId: g('insurerId'), no: g('no'), gross: I.parseAmount(g('gross')) };
@@ -804,7 +916,7 @@
         persist(); toast('Poliçe kesildi, bayiye bildirildi'); render();
       } catch (e) {
         if (!e.fields) return toast(e.message, true);
-        card.querySelectorAll('.f').forEach(f => { const m = e.fields[f.dataset.f]; f.classList.toggle('bad', !!m); f.querySelector('.err').textContent = m || ''; });
+        card.querySelectorAll('.pform .f, [data-f="paidConfirmed"]').forEach(f => { const m = e.fields[f.dataset.f]; f.classList.toggle('bad', !!m); f.querySelector('.err').textContent = m || ''; });
         const first = card.querySelector('.f.bad input, .f.bad select'); if (first) first.focus();
       }
     };
@@ -944,7 +1056,7 @@
       ${pend.length ? `<div class="items">${pend.map(sl => `<div class="item pend" data-go="dosya-${esc(sl.id)}" style="cursor:pointer">
         <div><b>${esc(sl.insured.name)}</b><div class="sub">${esc(dealerOf(sl.dealerId).name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)}</div>
           <div class="sub">${S.salePolicies(state, sl).map(p => esc(prodName(p.product))).join(' + ')} · ${money(S.saleTotal(state, sl))} · ${esc(timeAgo(sl.requestedAt))}</div></div>
-        <div class="act">${chip('kesim_bekliyor', 'Ödendi, kesilecek')}<a class="btn sm" href="#dosya-${esc(sl.id)}">Kes</a></div></div>`).join('')}</div>` : '<div class="card empty">Kesilecek poliçe yok.</div>'}
+        <div class="act">${sl.paymentMode === 'link' ? saleChip(sl) : chip('kesim_bekliyor', 'Ödendi, kesilecek')}<a class="btn sm" href="#dosya-${esc(sl.id)}">${sl.payStage === 'link_bekliyor' ? 'Link gönder' : 'Kes'}</a></div></div>`).join('')}</div>` : '<div class="card empty">Kesilecek poliçe yok.</div>'}
       <h2 style="margin:22px 0 10px">Düzeltme bekleyen (${corr.length})</h2>
       ${corr.length ? corr.map(sl => `<div class="card"><div class="row"><b style="font-size:17px">${esc(sl.insured.name)}</b><span class="muted small">${esc(dealerOf(sl.dealerId).name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)}</span></div>
         ${corrDiff(sl.correction)}
@@ -993,6 +1105,12 @@
     const ins = state.tariff.insurers;
     const html = `
       <div class="head"><div><h1>Ayarlar</h1></div></div>
+      <div class="card"><h2>Tahsilat</h2><p class="small muted" style="margin:-6px 0 10px">Yeni taleplerde geçerli olur; gönderilmiş talepler kendi yöntemiyle devam eder.</p>
+        <div class="paymode" role="radiogroup" aria-label="Tahsilat yöntemi">
+          ${[['link', 'Şirket ödeme linki', 'Plasiyer kart almaz. Ofis şirketin ödeme linkini müşteriye SMS ile gönderir, müşteri kartını şirketin sayfasında girer. Ödeme gelince ofis poliçeyi keser.'],
+             ['kart', 'Bayide kartla (acente sanal POS)', 'Müşteri kartını bayide MotoSigortam ödeme penceresine girer, tutar acente hesabına çekilir. Ofis poliçeyi şirkette acente hesabından keser.']].map(([k, t, d]) => `
+            <label class="pm${S.payMode(state) === k ? ' on' : ''}"><input type="radio" name="pm" value="${k}"${S.payMode(state) === k ? ' checked' : ''}><span><b>${esc(t)}</b><small>${esc(d)}</small></span></label>`).join('')}
+        </div></div>
       <div class="card"><h2>Sigorta şirketleri</h2><p class="small muted" style="margin:-6px 0 10px">Fiyat katsayısı örnek tarifeyle çarpılır (1 = tarife fiyatı). Komisyon yüzde olarak.</p>
         <div class="scroll"><table><thead><tr><th>Şirket</th><th>Aktif</th><th>Trafik kat.</th><th>Kasko kat.</th><th>Ferdi kat.</th><th>Trafik %</th><th>Kasko %</th><th>Ferdi %</th><th></th></tr></thead><tbody>
         ${ins.map(i => `<tr data-ins="${esc(i.id)}"><td class="nowrap">${esc(i.name)}</td><td><input type="checkbox" data-a${i.active ? ' checked' : ''} aria-label="Aktif"></td>
@@ -1011,6 +1129,7 @@
       <div class="row"><span class="spacer"></span><button class="ghost" id="reset">Demo verisini sıfırla</button></div>`;
     return {
       html, bind() {
+        view.querySelectorAll('input[name="pm"]').forEach(r => { r.onchange = () => act(() => S.setPayMode(state, me, r.value, nowIso()), r.value === 'link' ? 'Tahsilat: şirket ödeme linki' : 'Tahsilat: bayide kartla'); });
         view.querySelectorAll('[data-save-ins]').forEach(b => {
           b.onclick = () => {
             const tr = b.closest('tr'), o = { id: tr.dataset.ins, active: tr.querySelector('[data-a]').checked, mult: {}, commission: {} };
