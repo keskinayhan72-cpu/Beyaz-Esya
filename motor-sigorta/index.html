@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moto Sigorta Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="strip">
+  <div class="brand"><strong>Moto Sigorta</strong><span>Bayi teklif ve poliçe masası</span></div>
+  <nav id="nav" aria-label="Ana menü"></nav>
+  <div class="who"><label for="who">Kullanıcı</label><select id="who"></select></div>
+</header>
+<div class="demo-note" role="note">DEMO — Gerçek sigorta teklifi veya poliçesi üretmez. Şirket adları, tarife, müşteri ve araç kayıtları örnektir.</div>
+<main id="view" class="band" tabindex="-1"><p>Yükleniyor…</p></main>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlg-form">
+    <h2 id="dlg-title"></h2>
+    <div id="dlg-body" style="margin:12px 0 18px"></div>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="ghost" id="dlg-cancel">Vazgeç</button>
+      <button type="submit" id="dlg-ok">Tamam</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/pricing.js"></script>
+<script src="js/validation.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

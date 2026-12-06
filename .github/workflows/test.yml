@@ -24,3 +24,6 @@ jobs:
       - name: engine
         working-directory: engine
         run: pip install -e ".[dev]" && pytest -q
+      - name: motor-sigorta
+        working-directory: motor-sigorta
+        run: npm test

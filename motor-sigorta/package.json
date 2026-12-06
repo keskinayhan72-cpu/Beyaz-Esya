@@ -1,0 +1,8 @@
+{
+  "name": "motor-sigorta-demo",
+  "private": true,
+  "description": "Motosiklet bayileri için sigorta teklif ve poliçe programı (demo)",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}
