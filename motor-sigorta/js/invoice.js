@@ -17,8 +17,9 @@
   /* "345.000,00" / "345,000.00" / "345000" → 345000 */
   function parseAmount(s) {
     var t = String(s).replace(/\s|TL|₺/gi, '');
-    if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
-    else if (/\.\d{1,2}$/.test(t) && /,/.test(t)) t = t.replace(/,/g, '');
+    // Son ayraçtan sonra 1–2 hane varsa o kuruştur; diğer ayraçlar binliktir ("530,000,00" OCR hatası da olur)
+    var m = /^(.*\d)[.,](\d{1,2})$/.exec(t);
+    if (m) t = m[1].replace(/[.,]/g, '') + '.' + m[2];
     else t = t.replace(/[.,](?=\d{3}(\D|$))/g, '');
     var n = Number(t);
     return isFinite(n) ? n : 0;
@@ -86,7 +87,8 @@
     if (m) { data.insured.phone = '0' + V.normalizePhone(m[1]); found.push('insured.phone'); }
 
     // Şasi
-    m = /(?:[şs]as[iıe]|vin|[şs]ase)\s*(?:no|numaras[ıi])?\s*[:\-]?\s*([A-HJ-NPR-Z0-9]{17})(?![A-Z0-9])/i.exec(flat);
+    m = /(?:[şs]as[iıe]|vin|[şs]ase)\s*(?:no|numaras[ıi])?\s*[:\-]?\s*([A-Z0-9İ]{17})(?![A-Z0-9])/i.exec(flat);
+    if (m) m = V.isValidVin(fixVin(m[1])) ? [null, fixVin(m[1])] : null;
     if (!m) {
       var vins = flat.toUpperCase().match(/\b[A-HJ-NPR-Z0-9]{17}\b/g) || [];
       vins = vins.filter(function (x) { return /[A-Z]/.test(x) && /\d/.test(x); });
@@ -138,6 +140,113 @@
     return { data: data, found: found, kind: kind };
   }
 
+  /* OCR çıktısını temizler: tablo çizgileri (| ¦), fazla boşluk, satır başı/sonu gürültüsü. */
+  function cleanOcrText(text) {
+    return String(text || '').replace(/\r/g, '').split('\n').map(function (l) {
+      return l.replace(/[|¦¡«»“”"]/g, ' ').replace(/[ \t]{2,}/g, ' ').replace(/^[\s.,:;_\-—]+|[\s_—]+$/g, '').trim();
+    }).filter(Boolean).join('\n');
+  }
+
+  function looksLikeRuhsat(text) {
+    var t = trUp(text);
+    var n = 0;
+    ['TESC', 'ŞASE', 'MARKASI', 'TİPİ', 'SOYADI', 'ARAÇ SINIFI', 'KULLANIM AMACI', 'CİNSİ'].forEach(function (k) { if (t.indexOf(k) >= 0) n++; });
+    return n >= 3;
+  }
+
+  function trUp(s) { return String(s || '').toLocaleUpperCase('tr'); }
+
+  /* OCR'ın sık karıştırdığı harfleri şasi no kurallarına göre düzeltir (şasi noda I, O, Q yoktur). */
+  function fixVin(s) { return trUp(s).replace(/[^A-Z0-9İ]/g, '').replace(/İ|I/g, '1').replace(/[OQ]/g, '0'); }
+
+  /*
+   * Ruhsat (araç tescil belgesi) metni. Etiketler: (A) PLAKA, (D.1) MARKASI, (D.2) TİPİ, (D.4) MODEL YILI,
+   * (P.5) MOTOR NO, (E) ŞASE NO, (P.1) SİLİNDİR HACMİ, (Y.2) KULLANIM AMACI, (C.1.1) SOYADI / TİCARİ ÜNVANI,
+   * (C.1.2) ADI, (Y.4) T.C. KİMLİK NO / VERGİ NO. OCR'da kodlar bozulabildiği için etiket kelimelerine bakılır.
+   * Dönüş: { data:{ plate, vin, engineNo, name, idNo, brand, model, year, cc, usage }, found:[...] }
+   */
+  function parseRuhsatText(text) {
+    var lines = cleanOcrText(text).split('\n');
+    var U = lines.map(trUp);
+    var data = { plate: '', vin: '', engineNo: '', name: '', idNo: '', brand: '', model: '', year: '', cc: '', usage: '' };
+    var found = [];
+    // Etiketten sonraki değer: aynı satırda, yoksa sonraki satırda
+    function after(re) {
+      for (var i = 0; i < U.length; i++) {
+        var m = re.exec(U[i]);
+        if (!m) continue;
+        var v = lines[i].slice(m.index + m[0].length).replace(/^[\s:.\-]+/, '').trim();
+        if (!v && lines[i + 1]) v = lines[i + 1].trim();
+        if (v) return v;
+      }
+      return '';
+    }
+    var set = function (k, v) { if (v) { data[k] = v; found.push(k); } };
+
+    // Plaka
+    var PLATE = /\b(0[1-9]|[1-7]\d|8[01])\s?([A-ZÇĞİÖŞÜ]{1,3})\s?(\d{2,4})\b/;
+    var pv = trUp(after(/PLAKA(?:SI)?/)), pm = PLATE.exec(pv) || PLATE.exec(U.join('\n'));
+    if (pm) set('plate', pm[1] + ' ' + pm[2] + ' ' + pm[3]);
+
+    // Şasi
+    var sv = after(/[ŞS]AS[EİI]\s*(?:NO|NUMARASI)?/);
+    var vm = /[A-Z0-9İ]{17}/.exec(fixVin(sv).slice(0, 20));
+    if (!vm) {
+      var all = U.join(' ').match(/\b[A-Z0-9]{17}\b/g) || [];
+      vm = all.map(fixVin).filter(function (x) { return /[A-Z]/.test(x) && /\d/.test(x); });
+      vm = vm.length ? [vm[0]] : null;
+    }
+    if (vm) set('vin', vm[0]);
+
+    // Motor no
+    var mv = /^[A-Z0-9][A-Z0-9\-]{4,19}/.exec(trUp(after(/MOTOR\s*(?:NO|NUMARASI)/)).replace(/\s+/g, ''));
+    if (mv) set('engineNo', mv[0]);
+
+    // Ad soyad / unvan
+    var sur = after(/SOYADI(?:\s*\/?\s*T[İI]CAR[İI]\s*[ÜU]NVANI)?/);
+    var ad = '';
+    for (var i = 0; i < U.length; i++) {
+      var am = /(^|[\s)])ADI(?![A-ZÇĞİÖŞÜ])/.exec(U[i]);
+      if (am && !/SOYADI/.test(U[i].slice(Math.max(0, am.index - 3), am.index + am[0].length + 1))) {
+        ad = lines[i].slice(am.index + am[0].length).replace(/^[\s:.\-]+/, '').trim() || (lines[i + 1] || '').trim();
+        break;
+      }
+    }
+    var name = [ad, sur].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    if (name.length >= 3) set('name', name);
+
+    // Kimlik / vergi no
+    var flat = U.join('\n'), m;
+    var ids = flat.match(/\d{10,11}/g) || [];
+    for (var j = 0; j < ids.length && !data.idNo; j++) {
+      if (ids[j].length === 11 && V.isValidTckn(ids[j])) set('idNo', ids[j]);
+      else if (ids[j].length === 10 && V.isValidVkn(ids[j]) && /VERG[İI]/.test(flat)) set('idNo', ids[j]);
+    }
+
+    // Marka, tip, model yılı, silindir, kullanım
+    var bv = trUp(after(/MARKASI/));
+    for (var k = 0; k < BRANDS.length && bv; k++) if (bv.indexOf(trUp(BRANDS[k])) === 0) { set('brand', BRANDS[k]); break; }
+    if (!data.brand && bv) set('brand', bv.split(/\s+/)[0]);
+    set('model', after(/T[İI]P[İI]/));
+    m = /((?:19|20)\d{2})/.exec(after(/MODEL\s*YILI/)); if (m) set('year', m[1]);
+    m = /(\d{2,4})/.exec(after(/S[İI]L[İI]ND[İI]R\s*HACM[İI]/)); if (m) set('cc', m[1]);
+    var uv = trUp(after(/KULLANIM\s*AMACI/));
+    if (/T[İI]CAR/.test(uv)) set('usage', 'ticari'); else if (/HUSUS/.test(uv)) set('usage', 'hususi');
+    return { data: data, found: found };
+  }
+
+  /* Ruhsattan gelen bilgileri fatura formuna çevirir (fatura yerine ruhsat yüklenirse). */
+  function ruhsatToInvoice(r) {
+    var d = r.data, map = { idNo: 'insured.idNo', name: 'insured.name', vin: 'vehicle.vin', engineNo: 'vehicle.engineNo',
+      brand: 'vehicle.brand', model: 'vehicle.model', year: 'vehicle.year', cc: 'vehicle.cc', usage: 'vehicle.usage' };
+    var out = { insured: { idNo: d.idNo, name: d.name, phone: '' },
+      vehicle: { vin: d.vin, engineNo: d.engineNo, brand: d.brand, model: d.model, year: d.year, cc: d.cc, usage: d.usage || 'hususi', value: '' } };
+    return { data: out, found: r.found.filter(function (k) { return map[k]; }).map(function (k) { return map[k]; }), kind: 'ruhsat' };
+  }
+
+  /* Karşılaştırma için sade biçim: büyük harf, boşluk ve işaretsiz. */
+  function compareKey(s) { return trUp(s).replace(/[^A-Z0-9ÇĞİÖŞÜ]/g, ''); }
+
   /* pdf.js metin parçalarını satırlara dizer (aynı y → aynı satır). */
   function itemsToText(items) {
     var rows = [];
@@ -156,7 +265,8 @@
     }).join('\n');
   }
 
-  var api = { BRANDS: BRANDS, parseInvoiceText: parseInvoiceText, parseAmount: parseAmount, itemsToText: itemsToText };
+  var api = { BRANDS: BRANDS, parseInvoiceText: parseInvoiceText, parseAmount: parseAmount, itemsToText: itemsToText,
+    cleanOcrText: cleanOcrText, looksLikeRuhsat: looksLikeRuhsat, parseRuhsatText: parseRuhsatText, ruhsatToInvoice: ruhsatToInvoice, compareKey: compareKey };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Invoice = api;
 })(this);

@@ -1,0 +1,4 @@
+Tesseract.js 7.0.0 (Apache-2.0)          — tesseract.min.js, worker.min.js
+tesseract.js-core 7.0.0 (Apache-2.0)     — core/: yalnızca LSTM sürümleri (relaxed SIMD, SIMD, SIMD.siz)
+@tesseract.js-data/tur 1.0.0             — lang/tur.traineddata.gz (Tesseract 4.0.0 best_int, Türkçe)
+Kaynak: npm (npm pack). Tarayıcıda fotoğraf ve taranmış PDF'ten metin okumak (OCR) için.

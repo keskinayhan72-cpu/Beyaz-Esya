@@ -376,3 +376,51 @@ test('ödeme linki: talep, link gönderimi (SMS), ödeme onayıyla kesim', () =>
   S.setPayMode(s, 'u1', 'kart', NOW);
   assert.equal(S.payMode(s), 'kart');
 });
+
+test('OCR: fotoğraf faturası (tablo çizgili OCR çıktısı) temizlenip okunur', () => {
+  const raw = require('fs').readFileSync(__dirname + '/fixtures/ocr-fatura-foto.txt', 'utf8');
+  const c = I.cleanOcrText(raw);
+  assert.ok(!c.includes('|'));
+  assert.equal(I.looksLikeRuhsat(c), false);
+  const r = I.parseInvoiceText(c, { excludeVkn: [X.SELLER_VKN] });
+  assert.equal(r.data.insured.name, 'Deniz Arslan');
+  assert.equal(r.data.insured.idNo, '64195370836');
+  assert.equal(r.data.insured.phone, '05329051463');
+  assert.equal(r.data.vehicle.vin, 'JH2RC9000SK102938');
+  assert.equal(r.data.vehicle.engineNo, 'RC90E-2102938');
+  assert.equal(r.data.vehicle.model, 'NC750X DCT');
+  assert.equal(r.data.vehicle.cc, '745');
+  assert.equal(r.data.vehicle.value, '530000');
+});
+
+test('OCR: ruhsat metni (bozuk alan kodlarıyla) okunur', () => {
+  const raw = require('fs').readFileSync(__dirname + '/fixtures/ocr-ruhsat.txt', 'utf8');
+  assert.equal(I.looksLikeRuhsat(raw), true);
+  const r = I.parseRuhsatText(raw).data;
+  assert.equal(r.plate, '64 MD 390');
+  assert.equal(r.vin, 'VBKJPJ403SC218745');
+  assert.equal(r.engineNo, '3JPJ40-218745'); // OCR başa "3" eklemiş: birebir eşleşmez, insan kontrolüne kalır
+  assert.equal(r.name, 'MURAT DEMİR');
+  assert.equal(r.idNo, '31860475240');
+  assert.equal(r.brand, 'KTM'); assert.equal(r.model, '390 DUKE'); assert.equal(r.year, '2026'); assert.equal(r.cc, '399');
+  assert.equal(r.usage, 'hususi');
+  // şasi noda O/I/Q olmaz: OCR karışıklığı düzeltilir
+  assert.equal(I.parseRuhsatText('(E) ŞASE NO VBKJPJ4O3SC2I8745').data.vin, 'VBKJPJ403SC218745');
+  // kurumsal: yalnız unvan
+  assert.equal(I.parseRuhsatText('SOYADI / TİCARİ ÜNVANI HIZLI KURYE A.Ş.\nMARKASI HONDA').data.name, 'HIZLI KURYE A.Ş.');
+  assert.equal(I.compareKey('Murat  Demir'), I.compareKey('MURAT DEMİR'));
+  const inv = I.ruhsatToInvoice(I.parseRuhsatText(raw));
+  assert.equal(inv.data.vehicle.vin, 'VBKJPJ403SC218745');
+  assert.ok(inv.found.includes('insured.name'));
+});
+
+test('OCR hataları: şasi noda O/0 karışıklığı, tutarda virgül binlik', () => {
+  assert.equal(I.parseAmount('530,000,00'), 530000);
+  assert.equal(I.parseAmount('530.000,00'), 530000);
+  assert.equal(I.parseAmount('530,000.00'), 530000);
+  assert.equal(I.parseAmount('1.250.000'), 1250000);
+  assert.equal(I.parseAmount('4334,4'), 4334.4);
+  const r = I.parseInvoiceText('Şasi No: JH2RC9OOOSK102938\nGenel Toplam: 530,000,00 TL');
+  assert.equal(r.data.vehicle.vin, 'JH2RC9000SK102938');
+  assert.equal(r.data.vehicle.value, '530000');
+});

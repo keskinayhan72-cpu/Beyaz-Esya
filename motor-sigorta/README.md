@@ -9,7 +9,9 @@ teklifi gör, **Poliçeyi kes**. Ruhsat gelince plakayı girip bilgileri karşı
 
 ## Çalıştırma
 
-Kurulum gerekmez: `index.html` dosyasını tarayıcıda açın. Veriler tarayıcıda (localStorage) tutulur.
+Klasörü bir web sunucusundan açın (fotoğraftan okuma için gerekir), ör. bu klasörde:
+`python3 -m http.server 8080` → http://localhost:8080 . Veriler tarayıcıda (localStorage) tutulur.
+`index.html` dosyaya çift tıklanarak da açılır; o zaman PDF ve fotoğraf okuma çalışmayabilir.
 Sağ üstteki kullanıcı düğmesinden plasiyer ve acente arasında geçilir; demo verisi de buradan sıfırlanır.
 
 **Telefonda:** ekran telefona göre tasarlandı. Menü altta sekme çubuğudur; kontrol ekranında toplam tutar ve
@@ -20,12 +22,15 @@ Testler (Node 20+): `npm test`
 
 ## Plasiyer: üç adım
 
-1. **Faturayı yükle** — PDF ya da fotoğraf. PDF'teki metinden şunlar otomatik okunur:
+1. **Faturayı yükle** — PDF, JPG veya PNG; telefonda **Fotoğraf çek** ile doğrudan kamera. Şunlar otomatik okunur:
    - Sigortalı: T.C. kimlik no (bireysel) veya vergi no (kurumsal), ad soyad / unvan, telefon
    - Araç: şasi no, motor no, marka, model, model yılı, silindir, kullanım tarzı (hususi/ticari),
      fatura bedeli (KDV dahil genel toplam)
-   Faturada bulunamayan alanlar **sarı** işaretlenir. Bayinin kendi vergi numarası satıcı olarak tanınır,
-   alıcı sanılmaz. Fotoğraf ve taranmış PDF'te otomatik okuma yoktur; belge yanda gösterilir, bilgiler elle girilir.
+   Metinli PDF doğrudan okunur. **Fotoğraf ve taranmış PDF'te yazı OCR ile okunur** (Tesseract.js, Türkçe; tarayıcıda,
+   belge hiçbir yere gönderilmez). İlk okumada okuma motoru indirilir (~6 MB), sonrakiler birkaç saniyedir. Fotoğraftan
+   okunan alanlar "Fotoğraftan okundu, kontrol edin" diye işaretlenir; bulunamayanlar **sarı**dır. OCR'ın sık hataları
+   düzeltilir (şasi noda O→0, I→1; "530,000,00" gibi tutarlar). Bayinin kendi vergi numarası satıcı olarak tanınır,
+   alıcı sanılmaz. Fatura yerine ruhsat yüklenirse ruhsattaki bilgiler kullanılır.
 2. **Teklifi gör** — Zorunlu Trafik ve Kasko seçili gelir, Ferdi Kaza isteğe bağlıdır. Her ürün için en uygun
    şirket ve fiyat gösterilir, istenirse şirket değiştirilir. Hasarsızlık basamağı **beyan edilmez**, sigortalının
    kimliğinden sorgulanır (demoda taklit edilir: kayıt yoksa 4. basamak).
@@ -61,8 +66,10 @@ kadarı (payı acente Ayarlar → Bayiler'den belirler, demoda %35–40). Plasiy
 - Müşteri ekranı görüyorsa **Kazancı gizle** ile tüm kazançlar tek dokunuşla gizlenir (tercih hatırlanır). Ödeme
   penceresinde kazanç hiç gösterilmez. İptal edilen poliçede kullanılmayan günlerin kazancı düşülür.
 
-**Ruhsat gelince** — Poliçelerim → **Ruhsat geldi**: plakayı girin; şasi no, motor no ve ad-soyad / unvan için
-"Aynı / Farklı" seçin.
+**Ruhsat gelince** — Poliçelerim → **Ruhsat geldi**. **Ruhsatı okut** ile ruhsatın fotoğrafı (veya JPG/PNG/PDF)
+yüklenirse plaka doldurulur; şasi no, motor no ve ad-soyad / unvan poliçeyle karşılaştırılır. Birebir aynı olanlar
+kendiliğinden "Aynı" işaretlenir; farklı görünenler sarı uyarıyla gösterilir ve karar plasiyerindir (OCR hatası
+olabilir), **Farklı, okunanı yaz** ile okunan değer düzeltme olarak yazılır. Okutmadan elle de girilebilir.
 - Hepsi aynıysa plaka **zeyilnameyle** tüm poliçelere hemen işlenir.
 - Farklılık varsa doğru değer yazılır ve düzeltme **acenteye** gider.
 
@@ -90,7 +97,7 @@ index.html            Uygulama kabuğu
 manifest.webmanifest  Ana ekrana ekleme (PWA) bilgisi
 img/                  Logo ve uygulama ikonları
 css/app.css           Görünüm (telefon öncelikli, yazdırma)
-js/invoice.js         Fatura/proforma metninden bilgi okuma
+js/invoice.js         Fatura/proforma ve ruhsat metninden bilgi okuma
 js/pricing.js         Prim hesabı, gün esaslı iade
 js/validation.js      TCKN, VKN, plaka, şasi, motor no, telefon doğrulamaları
 js/store.js           İş kuralları: kesim, ruhsat kontrolü, düzeltme, zeyilname, iptal, rapor, yetkiler
@@ -98,6 +105,8 @@ js/samples.js         Örnek proforma metinleri
 js/app.js             Ekranlar
 ornek/                Denemek için örnek proforma ve e-fatura PDF'leri
 vendor/pdfjs/         pdf.js 3.11.174 (Mozilla, Apache-2.0): PDF metnini tarayıcıda okur
+vendor/tesseract/     Tesseract.js 7 + Türkçe dil verisi (Apache-2.0): fotoğraf ve taranmış PDF'te OCR
+js/ocr.js             OCR yükleyici: önce vendor/tesseract, yoksa jsDelivr
 tests/                Çekirdek testleri (node:test)
 ```
 
@@ -108,7 +117,7 @@ tests/                Çekirdek testleri (node:test)
   aynı cihazda açılır. Gerçekte talepler sunucuda toplanır, ofise anlık bildirim (e-posta/SMS/panel) gider.
 - Sigorta şirketlerinin teklif/poliçe/zeyilname web servisleri ve acente yetkisi (gelince ofiste elle kesim kalkar). Basamak, hasar geçmişi ve
   kimlik bilgisi şirket servisleri üzerinden SBM'den gelir.
-- Fotoğraf ve taranmış faturalar için OCR, ya da bayi yazılımından e-fatura (UBL) aktarımı.
+- Daha yüksek OCR doğruluğu gerekirse sunucu tarafı belge okuma servisi, ya da bayi yazılımından e-fatura (UBL) aktarımı.
 - Gerçek tarife ve vergi kalemleri; sunucu tarafı veritabanı, parolalı giriş, KVKK aydınlatma ve rıza kayıtları.
 - Tahsilat için lisanslı bir ödeme kuruluşunun sanal POS'u ve 3D Secure. Kart bilgisi yalnızca ödeme
   kuruluşunun güvenli alanına (iframe/hosted form) girilmeli, bu uygulamanın sunucusundan geçmemeli (PCI DSS).
