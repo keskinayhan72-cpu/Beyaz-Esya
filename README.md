@@ -6,7 +6,7 @@ Alış → Uşak depo → perakende / pazaryeri satışı iş modeli için kurgu
 > **Durum: MVP (aşama 1), bağımsız test ortamı.** Henüz hiçbir pazaryeri veya mağazaya canlı veri bağlantısı yoktur.
 > Fiyatlar şu an yalnızca **elle giriş** ve **CSV / lisanslı feed içe aktarma** yoluyla gelir. Ayrıntı: [Özellik durumu](#özellik-durumu).
 
-> **Ayrı proje:** [`motor-sigorta/`](motor-sigorta/README.md) klasöründe motosiklet bayileri için sigorta teklif ve poliçe programının demosu bulunur (kurulumsuz, tarayıcıda açılır).
+> **Ayrı proje:** [`motor-sigorta/`](motor-sigorta/README.md) klasöründe motosiklet bayileri için sigorta poliçe programının demosu bulunur: plasiyer faturayı yükler, teklifi görür, poliçeyi keser (kurulumsuz, tarayıcıda açılır).
 
 ## Temel kurallar (kodda zorunlu)
 

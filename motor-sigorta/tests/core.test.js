@@ -3,205 +3,230 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const P = require('../js/pricing.js');
 const V = require('../js/validation.js');
+const I = require('../js/invoice.js');
+const X = require('../js/samples.js');
 const S = require('../js/store.js');
 
 const TODAY = '2026-12-06';
 const NOW = '2026-12-06T10:00:00.000Z';
 
-// İlk 9 haneden algoritmaya uygun T.C. kimlik numarası üretir (test amaçlı).
-function makeTckn(nine) {
-  const d = nine.split('').map(Number);
-  const odd = d[0] + d[2] + d[4] + d[6] + d[8];
-  const even = d[1] + d[3] + d[5] + d[7];
-  d.push(((odd * 7 - even) % 10 + 10) % 10);
-  d.push(d.reduce((a, b) => a + b, 0) % 10);
-  return d.join('');
-}
-
 function form(over = {}) {
   return {
-    customer: { name: 'Deneme Müşteri', tckn: makeTckn('123456789'), birthDate: '1990-05-10',
-      phone: '0532 111 22 33', city: 'İstanbul', ...(over.customer || {}) },
-    vehicle: { brand: 'Örnek', model: 'X 125', year: 2026, cc: 125, plate: '34 abc 123',
-      newRegistration: false, vin: 'ABCDEFGH123456789', value: 150000, ...(over.vehicle || {}) },
-    products: over.products || ['trafik', 'kasko', 'ferdi'],
-    options: { trafik: { basamak: 4 }, kasko: { muafiyet: false }, ferdi: { teminat: 250000, kisi: 1 } },
-    startDate: over.startDate || TODAY
+    insured: { idNo: X.BUYER_TCKN, name: 'Selin Acar', phone: '0532 404 50 60', ...(over.insured || {}) },
+    vehicle: { vin: 'VG5SG4110S0012399', engineNo: 'G3M4E-0123456', brand: 'Yamaha', model: 'XMAX 250', year: 2026,
+      cc: 249, usage: 'hususi', value: 345000, plateCode: '64', ...(over.vehicle || {}) },
+    products: over.products || ['trafik', 'kasko'],
+    ferdiKisi: 1,
+    selection: over.selection || {},
+    paid: over.paid !== undefined ? over.paid : true
   };
 }
 
-test('TCKN doğrulama', () => {
-  assert.equal(V.isValidTckn(makeTckn('123456789')), true);
+test('TCKN ve VKN doğrulama', () => {
+  assert.equal(V.isValidTckn(X.BUYER_TCKN), true);
   assert.equal(V.isValidTckn('12345678901'), false);
-  assert.equal(V.isValidTckn('02345678901'), false);
-  assert.equal(V.isValidTckn('123'), false);
+  assert.equal(V.isValidVkn(X.BUYER_VKN), true);
+  assert.equal(V.isValidVkn(X.BUYER_VKN.slice(0, 9) + ((Number(X.BUYER_VKN[9]) + 1) % 10)), false);
+  assert.equal(V.insuredTypeOf('123 456 7890'), 'kurumsal');
+  assert.equal(V.insuredTypeOf(X.BUYER_TCKN), 'bireysel');
 });
 
-test('plaka, telefon, şasi', () => {
-  assert.equal(V.isValidPlate('34 ABC 123'), true);
-  assert.equal(V.isValidPlate('82 A 1234'), false);
-  assert.equal(V.formatPlate('06ab1234'), '06 AB 1234');
-  assert.equal(V.isValidPhone('+90 532 111 22 33'), true);
-  assert.equal(V.isValidPhone('0212 111 22 33'), false);
-  assert.equal(V.isValidVin('ABCDEFGH123456789'), true);
-  assert.equal(V.isValidVin('ABCDEFGHI23456789'), false); // I içerir
+test('plaka, il kodu, telefon, şasi, motor no', () => {
+  assert.equal(V.isValidPlate('64 abc 123'), true);
+  assert.equal(V.formatPlate('64abc123'), '64 ABC 123');
+  assert.equal(V.isValidPlateCode('64'), true);
+  assert.equal(V.isValidPlateCode('82'), false);
+  assert.equal(V.isValidPhone('0212 444 12 34'), true);
+  assert.equal(V.isValidPhone('0532 404 50'), false);
+  assert.equal(V.isValidVin('VG5SG4110S0012399'), true);
+  assert.equal(V.isValidVin('VG5SG4110S001239O'), false);
+  assert.equal(V.isValidEngineNo('g3m4e-0123456'), true);
 });
 
-test('silindir bandı', () => {
-  assert.equal(P.ccBand(50), 'b50');
-  assert.equal(P.ccBand(51), 'b125');
-  assert.equal(P.ccBand(600), 'b600');
-  assert.equal(P.ccBand(1200), 'b600p');
+test('fatura okuyucu: bireysel proforma', () => {
+  const r = I.parseInvoiceText(X.SAMPLES[0].text, { excludeVkn: [X.SELLER_VKN] });
+  assert.equal(r.kind, 'proforma');
+  assert.equal(r.data.insured.idNo, X.BUYER_TCKN);
+  assert.equal(r.data.insured.name, 'Selin Acar');
+  assert.equal(r.data.insured.phone, '05324045060');
+  assert.equal(r.data.vehicle.vin, 'VG5SG4110S0012399');
+  assert.equal(r.data.vehicle.engineNo, 'G3M4E-0123456');
+  assert.equal(r.data.vehicle.brand, 'Yamaha');
+  assert.equal(r.data.vehicle.model, 'XMAX 250 Tech Max');
+  assert.equal(r.data.vehicle.year, '2026');
+  assert.equal(r.data.vehicle.cc, '249');
+  assert.equal(r.data.vehicle.usage, 'hususi');
+  assert.equal(r.data.vehicle.value, '345000');
 });
 
-test('trafik primi: taban × basamak × şirket, +BSMV', () => {
+test('fatura okuyucu: kurumsal e-fatura, satıcı vergi no alıcı sanılmaz', () => {
+  const r = I.parseInvoiceText(X.SAMPLES[1].text, { excludeVkn: [X.SELLER_VKN] });
+  assert.equal(r.kind, 'fatura');
+  assert.equal(r.data.insured.idNo, X.BUYER_VKN);
+  assert.equal(r.data.insured.name, 'Hızlı Kurye Lojistik A.Ş. (Demo)');
+  assert.equal(r.data.insured.phone, '02124441234');
+  assert.equal(r.data.vehicle.brand, 'Honda');
+  assert.equal(r.data.vehicle.model, 'PCX 125');
+  assert.equal(r.data.vehicle.cc, '125');
+  assert.equal(r.data.vehicle.vin, 'MLHJF8811R5100231');
+  assert.equal(r.data.vehicle.engineNo, 'JF81E-5100231');
+  assert.equal(r.data.vehicle.usage, 'ticari');
+  assert.equal(r.data.vehicle.value, '162000');
+});
+
+test('fatura okuyucu: okunamayan alanlar boş ve "found" dışında kalır', () => {
+  const r = I.parseInvoiceText('Sayın: Deniz Kara\nHonda CB 650R motosiklet\nToplam Tutar: 520.000,00', {});
+  assert.equal(r.data.insured.name, 'Deniz Kara');
+  assert.equal(r.data.vehicle.brand, 'Honda');
+  assert.equal(r.data.vehicle.model, 'CB 650R motosiklet');
+  assert.equal(r.data.vehicle.value, '520000');
+  assert.equal(r.data.vehicle.vin, '');
+  assert.ok(!r.found.includes('vehicle.vin'));
+  assert.ok(!r.found.includes('insured.idNo'));
+});
+
+test('tutar biçimleri', () => {
+  assert.equal(I.parseAmount('345.000,00'), 345000);
+  assert.equal(I.parseAmount('345,000.00'), 345000);
+  assert.equal(I.parseAmount('162000'), 162000);
+  assert.equal(I.parseAmount('1.250.500,5'), 1250500.5);
+});
+
+test('prim: trafik basamak ve ticari katsayı, kasko asgari prim', () => {
   const t = P.defaultTariff();
-  const offers = P.calcOffers(t, { ...form({ products: ['trafik'] }), options: { trafik: { basamak: 7 } } });
-  const a = offers.find(o => o.insurerId === 'A');
-  assert.equal(a.net, 1527.5); // 2350 × 0.65
-  assert.equal(a.tax, 76.38);
-  assert.equal(a.gross, 1603.88);
-  assert.equal(a.commission, 122.2); // %8
-  const grosses = offers.map(o => o.gross);
-  assert.deepEqual(grosses, [...grosses].sort((x, y) => x - y)); // ucuzdan pahalıya
+  const base = { vehicle: { cc: 125, value: 100000, usage: 'hususi' }, basamak: 4, products: ['trafik', 'kasko', 'ferdi'], ferdiKisi: 2 };
+  const r = P.calcOffers(t, base);
+  const a = r.trafik.offers.find(o => o.insurerId === 'A');
+  assert.equal(a.net, 2350);
+  assert.equal(a.gross, 2467.5);
+  assert.equal(r.kasko.offers.find(o => o.insurerId === 'A').net, 2600);
+  assert.equal(r.ferdi.offers.find(o => o.insurerId === 'A').net, 1900);
+  const tic = P.calcOffers(t, { ...base, vehicle: { cc: 125, value: 10000, usage: 'ticari' }, basamak: 6 });
+  assert.equal(tic.trafik.offers.find(o => o.insurerId === 'A').net, 2444); // 2350 × 0.8 × 1.3
+  assert.equal(tic.kasko.offers.find(o => o.insurerId === 'A').net, 1500); // asgari
+  const g = r.kasko.offers.map(o => o.gross);
+  assert.deepEqual(g, [...g].sort((x, y) => x - y));
 });
 
-test('kasko: genç sürücü ve muafiyet katsayıları', () => {
-  const t = P.defaultTariff();
-  const f = form({ products: ['kasko'], customer: { birthDate: '2004-01-01' } });
-  f.options.kasko.muafiyet = true;
-  const a = P.calcOffers(t, f).find(o => o.insurerId === 'A');
-  // 150000 × %2.6 × 1.3 (22 yaş) × 1.0 (araç yaşı 0) × 0.9
-  assert.equal(a.net, 4563);
-});
-
-test('kasko: asgari prim ve araç yaşı sınırı', () => {
-  const t = P.defaultTariff();
-  const low = P.calcOffers(t, form({ products: ['kasko'], vehicle: { value: 10000 } }));
-  assert.equal(low.find(o => o.insurerId === 'A').net, 1500);
-  const old = P.calcOffers(t, form({ products: ['kasko'], vehicle: { year: 2005 } }));
-  assert.equal(old.length, 1);
-  assert.match(old[0].error, /Araç yaşı/);
-});
-
-test('ferdi kaza: kişi başı × kişi sayısı', () => {
-  const t = P.defaultTariff();
-  const f = form({ products: ['ferdi'] });
-  f.options.ferdi = { teminat: 500000, kisi: 2 };
-  assert.equal(P.calcOffers(t, f).find(o => o.insurerId === 'A').net, 3400);
-});
-
-test('pasif şirket teklif vermez', () => {
-  const t = P.defaultTariff();
-  t.insurers[1].active = false;
-  const offers = P.calcOffers(t, form({ products: ['trafik'] }));
-  assert.deepEqual(offers.map(o => o.insurerId).sort(), ['A', 'C']);
-});
-
-test('gün esaslı iptal iadesi', () => {
-  const r = P.cancelRefund({ start: '2026-01-01', end: '2027-01-01', gross: 3650, commission: 365 }, '2026-04-11');
-  assert.equal(r.totalDays, 365);
-  assert.equal(r.usedDays, 100);
-  assert.equal(r.refund, 2650);
-  assert.equal(r.commissionReturn, 265);
-  const before = P.cancelRefund({ start: '2026-12-10', end: '2027-12-10', gross: 1000, commission: 100 }, '2026-12-06');
-  assert.equal(before.refund, 1000);
-});
-
-test('form doğrulama hataları alan bazında döner', () => {
-  const f = form({ customer: { tckn: '11111111111', phone: '123' }, vehicle: { plate: 'XX' }, products: [] });
-  const e = V.validateQuoteForm(f, TODAY);
-  assert.ok(e['customer.tckn']);
-  assert.ok(e['customer.phone']);
-  assert.ok(e['vehicle.plate']);
-  assert.ok(e.products);
-  const ok = V.validateQuoteForm(form(), TODAY);
-  assert.deepEqual(ok, {});
-  const yeni = V.validateQuoteForm(form({ vehicle: { plate: '', newRegistration: true } }), TODAY);
-  assert.deepEqual(yeni, {});
-});
-
-test('akış: bayi teklif → talep → acente poliçe keser → iptal', () => {
+test('SBM basamağı: kayıt yoksa 4, varsa devir', () => {
   const s = S.newState();
-  const q = S.createQuote(s, form(), 'u2', TODAY, NOW);
-  assert.equal(q.dealerId, 'd1');
-  assert.equal(q.validUntil, '2026-12-21');
-  assert.equal(q.customer.phone, '5321112233');
-  assert.equal(q.vehicle.plate, '34 ABC 123');
-  assert.equal(Object.keys(q.selected).length, 3); // her ürün için en ucuz seçili
+  assert.equal(S.sbmBasamak(s, X.BUYER_TCKN).basamak, 4);
+  s.sbm[X.BUYER_TCKN] = 6;
+  assert.equal(S.sbmBasamak(s, X.BUYER_TCKN).basamak, 6);
+});
 
-  // d1 bayisinin doğrudan kesim yetkisi yok
-  assert.throws(() => S.issueQuote(s, q.id, 'u2', TODAY, NOW), /yetkiniz yok/);
-  // başka bayi göremez
-  assert.throws(() => S.requestIssue(s, q.id, 'u3', TODAY, NOW), /erişim/);
-  assert.equal(S.visibleQuotes(s, S.user(s, 'u3')).length, 0);
-
-  S.selectOffer(s, q.id, 'ferdi', null, 'u2'); // ferdi kazayı almıyor
-  S.requestIssue(s, q.id, 'u2', TODAY, NOW);
-  assert.equal(S.quoteStatus(q, TODAY), 'talep');
-
-  const pols = S.issueQuote(s, q.id, 'u1', TODAY, NOW);
-  assert.equal(pols.length, 2);
-  assert.match(pols[0].no, /^DEMO-(TRF|KSK)-2026-\d{6}$/);
+test('poliçe kesme: plasiyer kendi bayisi için, il kodu ile, plaka bekler', () => {
+  const s = S.newState();
+  const sl = S.issueSale(s, form({ selection: { kasko: 'B' } }), 'u2', TODAY, NOW);
+  assert.equal(sl.dealerId, 'd1');
+  assert.equal(sl.status, 'plaka_bekliyor');
+  assert.equal(sl.vehicle.plate, '');
+  assert.equal(sl.vehicle.plateCode, '64');
+  assert.equal(sl.insured.type, 'bireysel');
+  assert.equal(sl.basamak, 4);
+  const pols = S.salePolicies(s, sl);
+  assert.deepEqual(pols.map(p => p.product).sort(), ['kasko', 'trafik']);
+  assert.equal(pols.find(p => p.product === 'kasko').insurerId, 'B');
   assert.equal(pols[0].end, '2027-12-06');
-  const trf = pols.find(p => p.product === 'trafik');
-  assert.equal(trf.dealerCommission, Math.round(trf.commission * 40) / 100);
-  assert.equal(S.quoteStatus(q, TODAY), 'police');
-  assert.throws(() => S.issueQuote(s, q.id, 'u1', TODAY, NOW), /zaten/);
-
-  assert.throws(() => S.cancelPolicy(s, trf.id, 'u2', TODAY, 'satış', NOW), /yalnızca acente/);
-  assert.throws(() => S.cancelPolicy(s, trf.id, 'u1', TODAY, ' ', NOW), /gerekçe/);
-  S.cancelPolicy(s, trf.id, 'u1', TODAY, 'Araç satıldı', NOW);
-  assert.equal(trf.status, 'iptal');
-  assert.equal(trf.cancel.refund, trf.gross); // aynı gün iptal → tam iade
-
-  const rep = S.dealerReport(s, S.user(s, 'u1'), '', '');
-  const d1 = rep.find(r => r.dealerId === 'd1');
-  assert.equal(d1.policies, 2);
-  assert.equal(d1.cancelled, 1);
-  const ksk = pols.find(p => p.product === 'kasko');
-  assert.equal(d1.gross, ksk.gross);
-  assert.equal(S.dealerReport(s, S.user(s, 'u3'), '', '').length, 1); // bayi yalnızca kendini görür
+  assert.match(pols[0].no, /^DEMO-(TRF|KSK)-2026-\d{6}$/);
 });
 
-test('doğrudan kesim yetkili bayi kendisi keser', () => {
+test('poliçe kesme engelleri: ödeme onayı, hatalı alan, aynı şasiye ikinci poliçe', () => {
   const s = S.newState();
-  const q = S.createQuote(s, form({ products: ['trafik'] }), 'u3', TODAY, NOW);
-  const pols = S.issueQuote(s, q.id, 'u3', TODAY, NOW);
-  assert.equal(pols.length, 1);
-  assert.equal(pols[0].dealerShare, 35);
+  assert.throws(() => S.issueSale(s, form({ paid: false }), 'u2', TODAY, NOW), /Ödeme/);
+  try { S.issueSale(s, form({ vehicle: { vin: 'KISA', engineNo: '' } }), 'u2', TODAY, NOW); assert.fail(); }
+  catch (e) { assert.ok(e.fields['vehicle.vin']); assert.ok(e.fields['vehicle.engineNo']); }
+  try { S.issueSale(s, form({ vehicle: { year: 2019 } }), 'u2', TODAY, NOW); assert.fail(); }
+  catch (e) { assert.ok(e.fields['vehicle.year']); }
+  S.issueSale(s, form(), 'u2', TODAY, NOW);
+  assert.throws(() => S.issueSale(s, form({ products: ['trafik'] }), 'u2', TODAY, NOW), /yürürlükte poliçe var/);
+  assert.doesNotThrow(() => S.issueSale(s, form({ products: ['ferdi'] }), 'u2', TODAY, NOW));
 });
 
-test('süresi dolan teklif kesilemez, yeniden hesaplanınca kesilir', () => {
+test('kurumsal alım vergi no ile kesilir', () => {
   const s = S.newState();
-  const q = S.createQuote(s, form({ products: ['trafik'] }), 'u2', TODAY, NOW);
-  const later = '2027-01-10';
-  assert.equal(S.quoteStatus(q, later), 'suresi_doldu');
-  assert.throws(() => S.issueQuote(s, q.id, 'u1', later, NOW), /süresi dolmuş/);
-  S.recalcQuote(s, q.id, 'u2', later, NOW);
-  assert.equal(q.startDate, later);
-  assert.equal(S.issueQuote(s, q.id, 'u1', later, NOW)[0].start, later);
+  const sl = S.issueSale(s, form({ insured: { idNo: X.BUYER_VKN, name: 'Hızlı Kurye A.Ş.', phone: '02124441234' }, vehicle: { usage: 'ticari' } }), 'u2', TODAY, NOW);
+  assert.equal(sl.insured.type, 'kurumsal');
 });
 
-test('red: gerekçe zorunlu, yalnızca acente', () => {
+test('ruhsat: bilgiler aynıysa plaka zeyilnamesi hemen işlenir', () => {
   const s = S.newState();
-  const q = S.createQuote(s, form({ products: ['trafik'] }), 'u2', TODAY, NOW);
-  S.requestIssue(s, q.id, 'u2', TODAY, NOW);
-  assert.throws(() => S.rejectRequest(s, q.id, 'u2', 'x', NOW), /yalnızca acente/);
-  assert.throws(() => S.rejectRequest(s, q.id, 'u1', '', NOW), /gerekçe/);
-  S.rejectRequest(s, q.id, 'u1', 'Şasi no ruhsatla uyuşmuyor', NOW);
-  assert.equal(q.status, 'reddedildi');
-  S.requestIssue(s, q.id, 'u2', TODAY, NOW); // düzeltip yeniden talep
-  assert.equal(q.status, 'talep');
+  const sl = S.issueSale(s, form(), 'u2', TODAY, NOW);
+  const same = { vin: { same: true }, engineNo: { same: true }, name: { same: true } };
+  assert.throws(() => S.registerPlate(s, sl.id, 'u3', { plate: '64 ABC 123', items: same }, NOW), /erişim/);
+  assert.throws(() => S.registerPlate(s, sl.id, 'u2', { plate: '64 ABC 123', items: { vin: { same: true } } }, NOW), /karşılaştırın/);
+  assert.throws(() => S.registerPlate(s, sl.id, 'u2', { plate: 'XX', items: same }, NOW), /Plaka/);
+  const r = S.registerPlate(s, sl.id, 'u2', { plate: '64abc123', items: same }, NOW);
+  assert.equal(r.done, true);
+  assert.equal(sl.status, 'tamam');
+  assert.equal(sl.vehicle.plate, '64 ABC 123');
+  assert.equal(sl.endorsements.length, 1);
+  assert.equal(sl.endorsements[0].type, 'Plaka eklendi');
 });
 
-test('geçersiz formla teklif oluşmaz, alan hataları döner', () => {
+test('ruhsat: farklılık acenteye gider, onaylanınca tek zeyilnameyle işlenir', () => {
   const s = S.newState();
-  try {
-    S.createQuote(s, form({ customer: { tckn: '1' } }), 'u2', TODAY, NOW);
-    assert.fail('hata bekleniyordu');
-  } catch (e) {
-    assert.ok(e.fields['customer.tckn']);
-  }
-  assert.equal(s.quotes.length, 0);
+  const sl = S.issueSale(s, form(), 'u2', TODAY, NOW);
+  const r = S.registerPlate(s, sl.id, 'u2', { plate: '64 ABC 123', items: {
+    vin: { same: true }, engineNo: { same: false, value: 'G3M4E-0123465' }, name: { same: false, value: 'Selin  Acar Yıldız' } } }, NOW);
+  assert.equal(r.done, false);
+  assert.equal(sl.status, 'duzeltme');
+  assert.equal(sl.correction.changes.length, 2);
+  assert.throws(() => S.resolveCorrection(s, sl.id, 'u2', true, '', NOW), /acente/);
+  S.resolveCorrection(s, sl.id, 'u1', true, '', NOW);
+  assert.equal(sl.status, 'tamam');
+  assert.equal(sl.vehicle.engineNo, 'G3M4E-0123465');
+  assert.equal(sl.insured.name, 'Selin Acar Yıldız');
+  assert.equal(sl.vehicle.plate, '64 ABC 123');
+  assert.equal(sl.endorsements[0].changes.length, 3);
+});
+
+test('ruhsat: şasi düzeltmesi poliçelerin şasisini de günceller; geri çevirme gerekçe ister', () => {
+  const s = S.newState();
+  const sl = S.issueSale(s, form(), 'u2', TODAY, NOW);
+  S.registerPlate(s, sl.id, 'u2', { plate: '64 ABC 123', items: { vin: { same: false, value: 'VG5SG4110S0012398' }, engineNo: { same: true }, name: { same: true } } }, NOW);
+  assert.throws(() => S.resolveCorrection(s, sl.id, 'u1', false, ' ', NOW), /gerekçe/);
+  S.resolveCorrection(s, sl.id, 'u1', false, 'Ruhsat fotoğrafını ekleyin', NOW);
+  assert.equal(sl.status, 'plaka_bekliyor');
+  assert.equal(sl.note, 'Ruhsat fotoğrafını ekleyin');
+  S.registerPlate(s, sl.id, 'u2', { plate: '64 ABC 123', items: { vin: { same: false, value: 'VG5SG4110S0012398' }, engineNo: { same: true }, name: { same: true } } }, NOW);
+  S.resolveCorrection(s, sl.id, 'u1', true, '', NOW);
+  assert.ok(S.salePolicies(s, sl).every(p => p.vehicleVin === 'VG5SG4110S0012398'));
+});
+
+test('iptal: yalnız acente, gün esaslı iade; hepsi iptalse dosya iptal', () => {
+  const s = S.newState();
+  const sl = S.issueSale(s, form(), 'u2', '2026-01-01', '2026-01-01T10:00:00Z');
+  const [p1, p2] = S.salePolicies(s, sl);
+  assert.throws(() => S.cancelPolicy(s, p1.id, 'u2', '2026-04-11', 'Araç satıldı', NOW), /acente/);
+  const c = S.cancelPolicy(s, p1.id, 'u1', '2026-04-11', 'Araç satıldı', NOW);
+  assert.equal(c.cancel.usedDays, 100);
+  assert.equal(c.cancel.refund, P.round2(p1.gross * 265 / 365));
+  assert.equal(sl.status, 'plaka_bekliyor');
+  S.cancelPolicy(s, p2.id, 'u1', '2026-04-11', 'Araç satıldı', NOW);
+  assert.equal(sl.status, 'iptal');
+});
+
+test('rapor ve görünürlük', () => {
+  const s = S.newState();
+  S.issueSale(s, form(), 'u2', TODAY, NOW);
+  S.issueSale(s, form({ vehicle: { vin: 'MLHJF8811R5100231', plateCode: '34' } }), 'u3', TODAY, NOW);
+  assert.equal(S.visibleSales(s, S.user(s, 'u2')).length, 1);
+  assert.equal(S.visibleSales(s, S.user(s, 'u1')).length, 2);
+  const rep = S.report(s, S.user(s, 'u1'), '', '');
+  assert.equal(rep.find(r => r.dealerId === 'd1').policies, 2);
+  assert.equal(rep.find(r => r.dealerId === 'd2').waitingPlate, 1);
+  assert.equal(S.report(s, S.user(s, 'u2'), '', '').length, 1);
+});
+
+test('ayarlar: son aktif şirket kapatılamaz, bayi eklenince plasiyer kullanıcısı açılır', () => {
+  const s = S.newState();
+  const ins = id => JSON.parse(JSON.stringify(s.tariff.insurers.find(i => i.id === id)));
+  S.updateInsurer(s, 'u1', { ...ins('A'), active: false }, NOW);
+  S.updateInsurer(s, 'u1', { ...ins('B'), active: false }, NOW);
+  assert.throws(() => S.updateInsurer(s, 'u1', { ...ins('C'), active: false }, NOW), /aktif/);
+  assert.equal(s.tariff.insurers.find(i => i.id === 'C').active, true);
+  const d = S.updateDealer(s, 'u1', { name: 'Yeni Moto', plateCode: '6', share: 30 }, NOW);
+  assert.equal(d.plateCode, '06');
+  assert.ok(s.users.some(u => u.dealerId === d.id && u.role === 'plasiyer'));
 });

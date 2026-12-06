@@ -1,398 +1,358 @@
 /*
  * İş kuralları ve veri deposu (DEMO).
- * Durum tek bir JS nesnesidir; tarayıcıda localStorage'a yazılır, testlerde bellekte kalır.
+ * Birim "dosya"dır: bir sıfır motosikletin satışı. Dosyada bir veya birkaç poliçe (trafik, kasko, ferdi kaza) olur.
+ * Akış: fatura → poliçe kes (plaka yok, il kodu ile) → ruhsat gelince plaka + kontrol → zeyilname.
  */
 (function (root) {
   'use strict';
 
-  var P = (typeof module !== 'undefined' && module.exports) ? require('./pricing.js') : root.Pricing;
-  var V = (typeof module !== 'undefined' && module.exports) ? require('./validation.js') : root.Validation;
+  var node = typeof module !== 'undefined' && module.exports;
+  var P = node ? require('./pricing.js') : root.Pricing;
+  var V = node ? require('./validation.js') : root.Validation;
 
-  var STORAGE_KEY = 'motor-sigorta-demo-v1';
-  var QUOTE_VALID_DAYS = 15;
-  var POLICY_PREFIX = { trafik: 'TRF', kasko: 'KSK', ferdi: 'FKZ' };
+  var STORAGE_KEY = 'motor-sigorta-demo-v2';
+  var PREFIX = { trafik: 'TRF', kasko: 'KSK', ferdi: 'FKZ' };
+  var PLATE_LATE_DAYS = 30; // ruhsat bu kadar günde gelmediyse acenteye uyarı
+
+  var STATUS = {
+    plaka_bekliyor: 'Plaka bekleniyor',
+    duzeltme: 'Düzeltme acentede',
+    tamam: 'Tamamlandı',
+    iptal: 'İptal',
+    aktif: 'Yürürlükte'
+  };
+
+  var CHECK_FIELDS = [
+    { key: 'vin', label: 'Şasi no', path: 'vehicle.vin' },
+    { key: 'engineNo', label: 'Motor no', path: 'vehicle.engineNo' },
+    { key: 'name', label: 'Ad soyad / unvan', path: 'insured.name' }
+  ];
 
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
-
   function fail(msg) { throw new Error(msg); }
+  function pad(n, w) { var s = String(n); while (s.length < w) s = '0' + s; return s; }
+  function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+  function getPath(o, p) { return p.split('.').reduce(function (a, k) { return a == null ? a : a[k]; }, o); }
+  function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.reduce(function (a, k) { return a[k]; }, o)[last] = v; }
 
   function newState() {
     return {
-      version: 1,
-      seq: { quote: 0, policy: 0 },
+      version: 2,
+      seq: { sale: 0, policy: 0 },
       dealers: [
-        { id: 'd1', name: 'Hız Motor (Demo)', city: 'İstanbul', share: 40, directIssue: false, active: true },
-        { id: 'd2', name: 'Yol Motosiklet (Demo)', city: 'İzmir', share: 35, directIssue: true, active: true },
-        { id: 'd3', name: 'Rüzgar Moto (Demo)', city: 'Ankara', share: 40, directIssue: false, active: true }
+        { id: 'd1', name: 'Uşak Motor (Demo)', plateCode: '64', vkn: V.makeVkn('876543210'), share: 40, active: true },
+        { id: 'd2', name: 'Hız Motor (Demo)', plateCode: '34', vkn: V.makeVkn('765432109'), share: 35, active: true },
+        { id: 'd3', name: 'Yol Motosiklet (Demo)', plateCode: '35', vkn: V.makeVkn('654321098'), share: 40, active: true }
       ],
       users: [
-        { id: 'u1', name: 'Acente Yöneticisi', role: 'acente', dealerId: null },
-        { id: 'u2', name: 'Hız Motor — Satış', role: 'bayi', dealerId: 'd1' },
-        { id: 'u3', name: 'Yol Motosiklet — Satış', role: 'bayi', dealerId: 'd2' },
-        { id: 'u4', name: 'Rüzgar Moto — Satış', role: 'bayi', dealerId: 'd3' }
+        { id: 'u1', name: 'Acente', role: 'acente', dealerId: null },
+        { id: 'u2', name: 'Ali — Uşak Motor', role: 'plasiyer', dealerId: 'd1' },
+        { id: 'u3', name: 'Burak — Hız Motor', role: 'plasiyer', dealerId: 'd2' },
+        { id: 'u4', name: 'Ceren — Yol Motosiklet', role: 'plasiyer', dealerId: 'd3' }
       ],
       tariff: P.defaultTariff(),
-      quotes: [],
+      // Demo SBM kayıtları: daha önce poliçesi olan kişilerin basamağı. Listede olmayan → 4 (başlangıç).
+      sbm: {},
+      sales: [],
       policies: [],
       log: []
     };
   }
 
-  function byId(list, id) {
-    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
-    return null;
+  function user(s, id) { return byId(s.users, id); }
+  function dealer(s, id) { return byId(s.dealers, id); }
+  function sale(s, id) { return byId(s.sales, id); }
+  function policy(s, id) { return byId(s.policies, id); }
+  function salePolicies(s, sl) { return sl.policyIds.map(function (id) { return policy(s, id); }); }
+
+  function canSee(u, dealerId) { return u.role === 'acente' || u.dealerId === dealerId; }
+
+  function addLog(s, u, action, ref, at) {
+    s.log.unshift({ at: at, userName: u.name, action: action, ref: ref });
+    if (s.log.length > 300) s.log.length = 300;
   }
 
-  function user(state, id) { return byId(state.users, id); }
-  function dealer(state, id) { return byId(state.dealers, id); }
-  function quote(state, id) { return byId(state.quotes, id); }
-  function policy(state, id) { return byId(state.policies, id); }
-
-  function pad(n, w) { var s = String(n); while (s.length < w) s = '0' + s; return s; }
-
-  function addLog(state, u, action, ref, at) {
-    state.log.unshift({ at: at, userId: u.id, userName: u.name, action: action, ref: ref });
-    if (state.log.length > 500) state.log.length = 500;
+  /* Demo SBM sorgusu: sıfır araçta basamak beyan edilmez, sigortalının kimliğinden sorgulanır. */
+  function sbmBasamak(s, idNo) {
+    var k = V.digits(idNo);
+    if (Object.prototype.hasOwnProperty.call(s.sbm, k)) return { basamak: s.sbm[k], source: 'Önceki poliçesinden devir (SBM, demo)' };
+    return { basamak: 4, source: 'İlk kez sigortalanıyor, başlangıç basamağı (SBM, demo)' };
   }
 
-  function canSeeDealer(u, dealerId) {
-    return u.role === 'acente' || u.dealerId === dealerId;
-  }
-
-  function canIssue(state, u, q) {
-    if (u.role === 'acente') return true;
-    var d = dealer(state, q.dealerId);
-    return !!(d && d.directIssue && u.dealerId === q.dealerId);
-  }
-
-  /* Teklifin güncel durumu: teklif | talep | reddedildi | police | suresi_doldu */
-  function quoteStatus(q, today) {
-    if (q.status === 'police') return 'police';
-    if (q.validUntil < today) return 'suresi_doldu';
-    return q.status;
-  }
-
-  var STATUS_LABELS = {
-    teklif: 'Teklif',
-    talep: 'Poliçe talebi',
-    reddedildi: 'Talep reddedildi',
-    police: 'Poliçeleşti',
-    suresi_doldu: 'Süresi doldu',
-    aktif: 'Yürürlükte',
-    iptal: 'İptal'
-  };
-
-  function visibleQuotes(state, u) {
-    return state.quotes.filter(function (q) { return canSeeDealer(u, q.dealerId); });
-  }
-
-  function visiblePolicies(state, u) {
-    return state.policies.filter(function (p) { return canSeeDealer(u, p.dealerId); });
-  }
-
-  function normalizeForm(form) {
+  function normalize(form) {
     var f = clone(form);
-    f.customer.phone = V.normalizePhone(f.customer.phone);
-    f.customer.name = f.customer.name.trim().replace(/\s+/g, ' ');
-    f.vehicle.vin = String(f.vehicle.vin || '').toUpperCase().trim();
-    f.vehicle.plate = f.vehicle.newRegistration ? '' : V.formatPlate(f.vehicle.plate);
-    f.vehicle.cc = Number(f.vehicle.cc);
+    f.insured.idNo = V.digits(f.insured.idNo);
+    f.insured.type = V.insuredTypeOf(f.insured.idNo);
+    f.insured.name = String(f.insured.name || '').trim().replace(/\s+/g, ' ');
+    f.insured.phone = V.normalizePhone(f.insured.phone);
+    f.vehicle.vin = V.normalizeVin(f.vehicle.vin);
+    f.vehicle.engineNo = V.normalizeEngineNo(f.vehicle.engineNo);
+    f.vehicle.brand = String(f.vehicle.brand || '').trim();
+    f.vehicle.model = String(f.vehicle.model || '').trim();
     f.vehicle.year = Number(f.vehicle.year);
+    f.vehicle.cc = Number(f.vehicle.cc);
     f.vehicle.value = Number(f.vehicle.value) || 0;
+    f.vehicle.plateCode = pad(Number(f.vehicle.plateCode) || 0, 2);
+    f.vehicle.plate = '';
     return f;
   }
 
-  /* Varsayılan seçim: her ürün için en ucuz teklif. */
-  function cheapestSelection(offers) {
-    var sel = {};
-    offers.forEach(function (o) {
-      if (o.error) return;
-      if (!sel[o.product]) sel[o.product] = o.insurerId; // offers zaten artan sıralı
-    });
-    return sel;
-  }
-
-  function createQuote(state, form, userId, today, nowIso) {
-    var u = user(state, userId) || fail('Kullanıcı bulunamadı');
-    var dealerId = u.role === 'bayi' ? u.dealerId : form.dealerId;
-    var d = dealer(state, dealerId) || fail('Bayi seçin');
-    if (!d.active) fail('Bayi pasif durumda');
-    var errors = V.validateQuoteForm(form, today);
-    if (Object.keys(errors).length) {
-      var err = new Error('Formda hatalar var');
-      err.fields = errors;
-      throw err;
-    }
-    var f = normalizeForm(form);
-    var offers = P.calcOffers(state.tariff, f);
-    state.seq.quote += 1;
-    var q = {
-      id: 'q' + state.seq.quote,
-      no: 'T-' + today.slice(0, 4) + '-' + pad(state.seq.quote, 5),
-      dealerId: d.id,
-      createdBy: u.id,
-      createdAt: nowIso,
-      validUntil: P.addDays(today, QUOTE_VALID_DAYS),
-      status: 'teklif',
-      customer: f.customer,
-      vehicle: f.vehicle,
-      startDate: f.startDate,
-      products: f.products,
-      options: f.options,
-      offers: offers,
-      selected: cheapestSelection(offers),
-      note: '',
-      policyIds: []
+  /* Teklif: fiyatlar ve basamak. Eksik bilgide { error } döner (kesmeye engel değil, ekranda gösterilir). */
+  function quote(s, form) {
+    var b = sbmBasamak(s, form.insured.idNo);
+    var cc = Number(form.vehicle.cc);
+    if (!(cc > 0)) return { basamak: b, offers: {}, need: 'Fiyat için silindir hacmi gerekli' };
+    return {
+      basamak: b,
+      offers: P.calcOffers(s.tariff, {
+        vehicle: { cc: cc, value: Number(form.vehicle.value) || 0, usage: form.vehicle.usage },
+        basamak: b.basamak, ferdiKisi: form.ferdiKisi, products: form.products
+      })
     };
-    state.quotes.unshift(q);
-    addLog(state, u, 'Teklif oluşturdu', q.no, nowIso);
-    return q;
   }
 
-  /* Süresi dolmuş teklifi güncel tarifeyle yeniden hesaplar (aynı müşteri/araç). */
-  function recalcQuote(state, quoteId, userId, today, nowIso) {
-    var u = user(state, userId) || fail('Kullanıcı bulunamadı');
-    var q = quote(state, quoteId) || fail('Teklif bulunamadı');
-    if (!canSeeDealer(u, q.dealerId)) fail('Bu teklife erişim yetkiniz yok');
-    if (q.status === 'police') fail('Poliçeleşmiş teklif yeniden hesaplanamaz');
-    if (q.startDate < today) q.startDate = today;
-    q.offers = P.calcOffers(state.tariff, q);
-    q.selected = cheapestSelection(q.offers);
-    q.validUntil = P.addDays(today, QUOTE_VALID_DAYS);
-    q.status = 'teklif';
-    q.note = '';
-    addLog(state, u, 'Teklifi yeniden hesapladı', q.no, nowIso);
-    return q;
+  /* Aynı şasi için yürürlükte aynı ürün varsa engel. */
+  function duplicateFor(s, vin, products) {
+    var v = V.normalizeVin(vin);
+    return s.policies.filter(function (p) {
+      return p.status === 'aktif' && p.vehicleVin === v && products.indexOf(p.product) >= 0;
+    });
   }
 
-  function selectOffer(state, quoteId, product, insurerId, userId) {
-    var u = user(state, userId) || fail('Kullanıcı bulunamadı');
-    var q = quote(state, quoteId) || fail('Teklif bulunamadı');
-    if (!canSeeDealer(u, q.dealerId)) fail('Bu teklife erişim yetkiniz yok');
-    if (q.status === 'police') fail('Poliçeleşmiş teklif değiştirilemez');
-    if (insurerId === null) {
-      delete q.selected[product];
-      return q;
-    }
-    var ok = q.offers.some(function (o) { return o.product === product && o.insurerId === insurerId && !o.error; });
-    if (!ok) fail('Geçersiz teklif seçimi');
-    q.selected[product] = insurerId;
-    return q;
-  }
+  /*
+   * Poliçeyi kes. form: { dealerId?, insured, vehicle, products, ferdiKisi, selection:{product:insurerId}, paid:true, doc }
+   */
+  function issueSale(s, form, userId, today, nowIso) {
+    var u = user(s, userId) || fail('Kullanıcı bulunamadı');
+    var dealerId = u.role === 'plasiyer' ? u.dealerId : form.dealerId;
+    var d = dealer(s, dealerId) || fail('Bayi seçin');
+    if (!d.active) fail('Bayi pasif');
+    var errors = V.validateSale(form, today);
+    if (Object.keys(errors).length) { var err = new Error('Eksik veya hatalı bilgi var'); err.fields = errors; throw err; }
+    if (!form.paid) fail('Ödemenin alındığını onaylayın');
+    var dup = duplicateFor(s, form.vehicle.vin, form.products);
+    if (dup.length) fail('Bu şasi için yürürlükte poliçe var: ' + dup.map(function (p) { return p.no; }).join(', '));
 
-  function selectedOffers(q) {
-    return q.offers.filter(function (o) { return !o.error && q.selected[o.product] === o.insurerId; });
-  }
+    var f = normalize(form);
+    var q = quote(s, f);
+    var chosen = [];
+    f.products.forEach(function (p) {
+      var r = q.offers[p];
+      if (!r || r.error) fail(P.PRODUCTS[p] + ': ' + (r ? r.error : 'fiyat yok'));
+      var want = form.selection && form.selection[p];
+      var o = r.offers.filter(function (x) { return x.insurerId === want; })[0] || r.offers[0];
+      chosen.push(o);
+    });
 
-  function assertIssuable(q, today) {
-    var st = quoteStatus(q, today);
-    if (st === 'police') fail('Bu teklif zaten poliçeleşmiş');
-    if (st === 'suresi_doldu') fail('Teklifin süresi dolmuş; önce yeniden hesaplayın');
-    if (!selectedOffers(q).length) fail('Poliçeleştirilecek en az bir teklif seçin');
-  }
-
-  function requestIssue(state, quoteId, userId, today, nowIso) {
-    var u = user(state, userId) || fail('Kullanıcı bulunamadı');
-    var q = quote(state, quoteId) || fail('Teklif bulunamadı');
-    if (!canSeeDealer(u, q.dealerId)) fail('Bu teklife erişim yetkiniz yok');
-    assertIssuable(q, today);
-    q.status = 'talep';
-    q.note = '';
-    q.requestedAt = nowIso;
-    addLog(state, u, 'Poliçe talebi gönderdi', q.no, nowIso);
-    return q;
-  }
-
-  function rejectRequest(state, quoteId, userId, reason, nowIso) {
-    var u = user(state, userId) || fail('Kullanıcı bulunamadı');
-    if (u.role !== 'acente') fail('Talebi yalnızca acente reddedebilir');
-    var q = quote(state, quoteId) || fail('Teklif bulunamadı');
-    if (q.status !== 'talep') fail('Bekleyen bir talep yok');
-    if (!reason || !reason.trim()) fail('Red gerekçesi girin');
-    q.status = 'reddedildi';
-    q.note = reason.trim();
-    addLog(state, u, 'Talebi reddetti', q.no, nowIso);
-    return q;
-  }
-
-  function issueQuote(state, quoteId, userId, today, nowIso) {
-    var u = user(state, userId) || fail('Kullanıcı bulunamadı');
-    var q = quote(state, quoteId) || fail('Teklif bulunamadı');
-    if (!canSeeDealer(u, q.dealerId)) fail('Bu teklife erişim yetkiniz yok');
-    if (!canIssue(state, u, q)) fail('Poliçe kesme yetkiniz yok; acenteye talep gönderin');
-    assertIssuable(q, today);
-    var d = dealer(state, q.dealerId);
-    var start = q.startDate < today ? today : q.startDate;
-    var created = selectedOffers(q).map(function (o) {
-      state.seq.policy += 1;
+    s.seq.sale += 1;
+    var sl = {
+      id: 's' + s.seq.sale,
+      no: 'D-' + today.slice(0, 4) + '-' + pad(s.seq.sale, 5),
+      dealerId: d.id, createdBy: u.id, createdAt: nowIso,
+      insured: f.insured, vehicle: f.vehicle,
+      basamak: q.basamak.basamak, basamakSource: q.basamak.source,
+      ferdiKisi: f.products.indexOf('ferdi') >= 0 ? (Number(f.ferdiKisi) === 2 ? 2 : 1) : 0,
+      doc: form.doc ? { name: form.doc.name, kind: form.doc.kind || '', thumb: form.doc.thumb || '' } : null,
+      status: 'plaka_bekliyor', note: '', correction: null, endorsements: [], policyIds: []
+    };
+    var start = today, end = P.addYears(today, 1);
+    chosen.forEach(function (o) {
+      s.seq.policy += 1;
       var p = {
-        id: 'p' + state.seq.policy,
-        no: 'DEMO-' + POLICY_PREFIX[o.product] + '-' + today.slice(0, 4) + '-' + pad(state.seq.policy, 6),
-        quoteId: q.id,
-        quoteNo: q.no,
-        dealerId: q.dealerId,
-        product: o.product,
-        insurerId: o.insurerId,
-        insurerName: o.insurerName,
-        customer: clone(q.customer),
-        vehicle: clone(q.vehicle),
-        options: clone(q.options[o.product] || {}),
-        start: start,
-        end: P.addYears(start, 1),
-        net: o.net,
-        tax: o.tax,
-        gross: o.gross,
-        commissionRate: o.commissionRate,
-        commission: o.commission,
-        dealerShare: d.share,
-        dealerCommission: P.round2(o.commission * d.share / 100),
-        status: 'aktif',
-        issuedBy: u.id,
-        issuedAt: nowIso
+        id: 'p' + s.seq.policy,
+        no: 'DEMO-' + PREFIX[o.product] + '-' + today.slice(0, 4) + '-' + pad(s.seq.policy, 6),
+        saleId: sl.id, dealerId: d.id, product: o.product, insurerId: o.insurerId, insurerName: o.insurerName,
+        vehicleVin: sl.vehicle.vin, start: start, end: end,
+        net: o.net, tax: o.tax, gross: o.gross, commissionRate: o.commissionRate, commission: o.commission,
+        dealerShare: d.share, dealerCommission: P.round2(o.commission * d.share / 100),
+        status: 'aktif', issuedBy: u.id, issuedAt: nowIso
       };
-      state.policies.unshift(p);
-      return p;
+      s.policies.unshift(p);
+      sl.policyIds.push(p.id);
     });
-    q.status = 'police';
-    q.note = '';
-    q.policyIds = created.map(function (p) { return p.id; });
-    addLog(state, u, 'Poliçe kesti (' + created.map(function (p) { return p.no; }).join(', ') + ')', q.no, nowIso);
-    return created;
+    s.sales.unshift(sl);
+    addLog(s, u, 'Poliçe kesti', sl.no, nowIso);
+    return sl;
   }
 
-  function cancelPolicy(state, policyId, userId, cancelDate, reason, nowIso) {
-    var u = user(state, userId) || fail('Kullanıcı bulunamadı');
-    if (u.role !== 'acente') fail('Poliçeyi yalnızca acente iptal edebilir');
-    var p = policy(state, policyId) || fail('Poliçe bulunamadı');
+  function saleTotal(s, sl) {
+    return P.round2(salePolicies(s, sl).reduce(function (a, p) { return a + (p.status === 'aktif' ? p.gross : 0); }, 0));
+  }
+
+  function applyEndorsement(s, sl, u, type, changes, nowIso) {
+    changes.forEach(function (c) { setPath(sl, c.path, c.value); });
+    salePolicies(s, sl).forEach(function (p) { p.vehicleVin = sl.vehicle.vin; });
+    sl.endorsements.push({
+      no: sl.endorsements.length + 1, type: type, at: nowIso, by: u.name,
+      changes: changes.map(function (c) { return { label: c.label, old: c.old, value: c.value }; })
+    });
+  }
+
+  /*
+   * Ruhsat geldi. check: { plate, items:{ vin:{same:true} | {same:false, value}, engineNo:..., name:... } }
+   * Hepsi aynıysa plaka zeyilnamesi hemen işlenir; farklılık varsa düzeltme acenteye gider.
+   */
+  function registerPlate(s, saleId, userId, check, nowIso) {
+    var u = user(s, userId) || fail('Kullanıcı bulunamadı');
+    var sl = sale(s, saleId) || fail('Dosya bulunamadı');
+    if (!canSee(u, sl.dealerId)) fail('Bu dosyaya erişim yetkiniz yok');
+    if (sl.status !== 'plaka_bekliyor') fail('Bu dosyada plaka beklenmiyor');
+    if (!V.isValidPlate(check.plate)) fail('Plaka hatalı (ör. 64 ABC 123)');
+    var plate = V.formatPlate(check.plate);
+    var diffs = [];
+    CHECK_FIELDS.forEach(function (fd) {
+      var it = (check.items || {})[fd.key];
+      if (!it || (it.same !== true && it.same !== false)) fail(fd.label + ' için ruhsatla karşılaştırın');
+      if (it.same) return;
+      var val = fd.key === 'vin' ? V.normalizeVin(it.value) : fd.key === 'engineNo' ? V.normalizeEngineNo(it.value) : String(it.value || '').trim().replace(/\s+/g, ' ');
+      if (!val) fail(fd.label + ': ruhsattaki doğru değeri yazın');
+      if (fd.key === 'vin' && !V.isValidVin(val)) fail('Şasi no 17 karakter olmalı');
+      var old = getPath(sl, fd.path);
+      if (val !== old) diffs.push({ path: fd.path, label: fd.label, old: old, value: val });
+    });
+    var plateChange = { path: 'vehicle.plate', label: 'Plaka', old: sl.vehicle.plateCode + ' (il kodu)', value: plate };
+    sl.note = '';
+    if (!diffs.length) {
+      applyEndorsement(s, sl, u, 'Plaka eklendi', [plateChange], nowIso);
+      sl.status = 'tamam';
+      addLog(s, u, 'Plaka girdi ' + plate, sl.no, nowIso);
+      return { done: true, sale: sl };
+    }
+    sl.correction = { plate: plate, changes: diffs, requestedBy: u.name, at: nowIso };
+    sl.status = 'duzeltme';
+    addLog(s, u, 'Düzeltme istedi', sl.no, nowIso);
+    return { done: false, sale: sl };
+  }
+
+  /* Acente: düzeltmeyi onayla (plaka + düzeltmeler tek zeyilname) veya geri çevir. */
+  function resolveCorrection(s, saleId, userId, approve, note, nowIso) {
+    var u = user(s, userId) || fail('Kullanıcı bulunamadı');
+    if (u.role !== 'acente') fail('Düzeltmeyi yalnızca acente işler');
+    var sl = sale(s, saleId) || fail('Dosya bulunamadı');
+    if (sl.status !== 'duzeltme' || !sl.correction) fail('Bekleyen düzeltme yok');
+    var c = sl.correction;
+    if (approve) {
+      applyEndorsement(s, sl, u, 'Düzeltme ve plaka', c.changes.concat([{ path: 'vehicle.plate', label: 'Plaka', old: sl.vehicle.plateCode + ' (il kodu)', value: c.plate }]), nowIso);
+      sl.status = 'tamam';
+      sl.note = '';
+      addLog(s, u, 'Düzeltme zeyilnamesi kesti', sl.no, nowIso);
+    } else {
+      if (!note || !String(note).trim()) fail('Geri çevirme gerekçesini yazın');
+      sl.status = 'plaka_bekliyor';
+      sl.note = String(note).trim();
+      addLog(s, u, 'Düzeltmeyi geri çevirdi', sl.no, nowIso);
+    }
+    sl.correction = null;
+    return sl;
+  }
+
+  function cancelPolicy(s, policyId, userId, date, reason, nowIso) {
+    var u = user(s, userId) || fail('Kullanıcı bulunamadı');
+    if (u.role !== 'acente') fail('İptali yalnızca acente yapar');
+    var p = policy(s, policyId) || fail('Poliçe bulunamadı');
     if (p.status === 'iptal') fail('Poliçe zaten iptal');
-    if (!reason || !reason.trim()) fail('İptal gerekçesi girin');
-    if (!cancelDate) fail('İptal tarihi girin');
-    if (cancelDate > p.end) fail('İptal tarihi poliçe bitişinden sonra olamaz');
-    var r = P.cancelRefund(p, cancelDate);
+    if (!reason || !String(reason).trim()) fail('İptal gerekçesi seçin');
+    if (!date || date > p.end) fail('İptal tarihi hatalı');
+    var r = P.cancelRefund(p, date);
     p.status = 'iptal';
-    p.cancel = {
-      date: cancelDate,
-      reason: reason.trim(),
-      refund: r.refund,
-      commissionReturn: r.commissionReturn,
-      dealerCommissionReturn: P.round2(r.commissionReturn * p.dealerShare / 100),
-      usedDays: r.usedDays,
-      by: u.id,
-      at: nowIso
-    };
-    addLog(state, u, 'Poliçe iptal etti', p.no, nowIso);
+    p.cancel = { date: date, reason: String(reason).trim(), refund: r.refund, usedDays: r.usedDays,
+      commissionReturn: r.commissionReturn, dealerCommissionReturn: P.round2(r.commissionReturn * p.dealerShare / 100) };
+    var sl = sale(s, p.saleId);
+    if (salePolicies(s, sl).every(function (x) { return x.status === 'iptal'; })) sl.status = 'iptal';
+    addLog(s, u, 'Poliçe iptal etti', p.no, nowIso);
     return p;
   }
 
-  /* Bayi bazında üretim özeti. from/to: 'YYYY-MM-DD' (dahil), düzenleme tarihine göre. */
-  function dealerReport(state, u, from, to) {
+  function visibleSales(s, u) { return s.sales.filter(function (x) { return canSee(u, x.dealerId); }); }
+
+  function daysWaiting(sl, today) { return P.daysBetween(sl.createdAt.slice(0, 10), today); }
+
+  /* Bayi bazında üretim. Tarihler dahil, düzenleme tarihine göre. */
+  function report(s, u, from, to) {
     var rows = {};
-    state.dealers.forEach(function (d) {
-      if (!canSeeDealer(u, d.id)) return;
-      rows[d.id] = { dealerId: d.id, dealerName: d.name, quotes: 0, policies: 0, cancelled: 0,
-        gross: 0, net: 0, commission: 0, dealerCommission: 0 };
+    s.dealers.forEach(function (d) {
+      if (canSee(u, d.id)) rows[d.id] = { dealerId: d.id, dealerName: d.name, sales: 0, policies: 0, cancelled: 0, gross: 0, commission: 0, dealerCommission: 0, waitingPlate: 0 };
     });
-    function inRange(iso) { var day = iso.slice(0, 10); return (!from || day >= from) && (!to || day <= to); }
-    state.quotes.forEach(function (q) { if (rows[q.dealerId] && inRange(q.createdAt)) rows[q.dealerId].quotes++; });
-    state.policies.forEach(function (p) {
+    var inR = function (iso) { var d = iso.slice(0, 10); return (!from || d >= from) && (!to || d <= to); };
+    s.sales.forEach(function (sl) {
+      var r = rows[sl.dealerId];
+      if (!r) return;
+      if (sl.status === 'plaka_bekliyor' || sl.status === 'duzeltme') r.waitingPlate++;
+      if (inR(sl.createdAt)) r.sales++;
+    });
+    s.policies.forEach(function (p) {
       var r = rows[p.dealerId];
-      if (!r || !inRange(p.issuedAt)) return;
-      r.policies++;
-      r.gross += p.gross;
-      r.net += p.net;
-      r.commission += p.commission;
-      r.dealerCommission += p.dealerCommission;
+      if (!r || !inR(p.issuedAt)) return;
+      r.policies++; r.gross += p.gross; r.commission += p.commission; r.dealerCommission += p.dealerCommission;
       if (p.status === 'iptal') {
-        r.cancelled++;
-        r.gross -= p.cancel.refund;
-        r.net -= P.round2(p.net * (p.cancel.refund / p.gross));
-        r.commission -= p.cancel.commissionReturn;
-        r.dealerCommission -= p.cancel.dealerCommissionReturn;
+        r.cancelled++; r.gross -= p.cancel.refund; r.commission -= p.cancel.commissionReturn; r.dealerCommission -= p.cancel.dealerCommissionReturn;
       }
     });
     return Object.keys(rows).map(function (k) {
       var r = rows[k];
-      ['gross', 'net', 'commission', 'dealerCommission'].forEach(function (f) { r[f] = P.round2(r[f]); });
-      r.conversion = r.quotes ? Math.round(r.policies / r.quotes * 100) : 0;
+      r.gross = P.round2(r.gross); r.commission = P.round2(r.commission); r.dealerCommission = P.round2(r.dealerCommission);
       return r;
     });
   }
 
-  function updateTariff(state, userId, tariff, nowIso) {
-    var u = user(state, userId) || fail('Kullanıcı bulunamadı');
-    if (u.role !== 'acente') fail('Tarifeyi yalnızca acente değiştirebilir');
-    state.tariff = clone(tariff);
-    addLog(state, u, 'Tarifeyi güncelledi', '', nowIso);
+  function updateInsurer(s, userId, ins, nowIso) {
+    var u = user(s, userId) || fail('Kullanıcı bulunamadı');
+    if (u.role !== 'acente') fail('Yetkiniz yok');
+    var t = byId(s.tariff.insurers, ins.id) || fail('Şirket bulunamadı');
+    ['trafik', 'kasko', 'ferdi'].forEach(function (p) {
+      var m = Number(ins.mult[p]), c = Number(ins.commission[p]);
+      if (!(m > 0 && m < 5)) fail('Fiyat katsayısı 0–5 arası olmalı');
+      if (!(c >= 0 && c <= 50)) fail('Komisyon %0–50 arası olmalı');
+      t.mult[p] = m; t.commission[p] = c;
+    });
+    t.active = !!ins.active;
+    if (!s.tariff.insurers.some(function (i) { return i.active; })) { t.active = true; fail('En az bir şirket aktif kalmalı'); }
+    addLog(s, u, 'Şirket ayarını değiştirdi', t.name, nowIso);
   }
 
-  function updateDealer(state, userId, d, nowIso) {
-    var u = user(state, userId) || fail('Kullanıcı bulunamadı');
-    if (u.role !== 'acente') fail('Bayi bilgilerini yalnızca acente değiştirebilir');
-    if (!d.name || !d.name.trim()) fail('Bayi adı girin');
+  function updateDealer(s, userId, d, nowIso) {
+    var u = user(s, userId) || fail('Kullanıcı bulunamadı');
+    if (u.role !== 'acente') fail('Yetkiniz yok');
+    if (!d.name || !String(d.name).trim()) fail('Bayi adını girin');
+    var code = pad(Number(d.plateCode) || 0, 2);
+    if (!V.isValidPlateCode(code)) fail('İl plaka kodu 01–81');
+    if (d.vkn && !V.isValidVkn(d.vkn)) fail('Bayi vergi no hatalı');
     var share = Number(d.share);
-    if (!(share >= 0 && share <= 100)) fail('Komisyon payı 0–100 arası olmalı');
-    var existing = dealer(state, d.id);
-    if (existing) {
-      existing.name = d.name.trim();
-      existing.city = d.city;
-      existing.share = share;
-      existing.directIssue = !!d.directIssue;
-      existing.active = !!d.active;
-      addLog(state, u, 'Bayi güncelledi', existing.name, nowIso);
-      return existing;
+    if (!(share >= 0 && share <= 100)) fail('Komisyon payı %0–100');
+    var x = d.id ? dealer(s, d.id) : null;
+    if (!x) {
+      var n = s.dealers.length + 1;
+      while (dealer(s, 'd' + n)) n++;
+      x = { id: 'd' + n };
+      s.dealers.push(x);
+      s.users.push({ id: 'u' + x.id, name: 'Plasiyer — ' + String(d.name).trim(), role: 'plasiyer', dealerId: x.id });
     }
-    var n = state.dealers.length + 1;
-    while (dealer(state, 'd' + n)) n++;
-    var nd = { id: 'd' + n, name: d.name.trim(), city: d.city, share: share, directIssue: !!d.directIssue, active: true };
-    state.dealers.push(nd);
-    state.users.push({ id: 'u' + (state.users.length + 1) + '_' + nd.id, name: nd.name + ' — Satış', role: 'bayi', dealerId: nd.id });
-    addLog(state, u, 'Bayi ekledi', nd.name, nowIso);
-    return nd;
+    x.name = String(d.name).trim(); x.plateCode = code; x.vkn = d.vkn || ''; x.share = share;
+    x.active = d.active !== false;
+    addLog(s, u, 'Bayi kaydetti', x.name, nowIso);
+    return x;
   }
 
-  /* Tarayıcı kalıcılığı */
   function load() {
     try {
       var raw = root.localStorage && root.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        var s = JSON.parse(raw);
-        if (s && s.version === 1) return s;
-      }
+      var st = raw && JSON.parse(raw);
+      if (st && st.version === 2) return st;
     } catch (e) { /* bozuk veri → yeni demo */ }
     return null;
   }
-
-  function save(state) {
-    root.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }
-
-  function reset() {
-    root.localStorage.removeItem(STORAGE_KEY);
-  }
+  function save(st) { root.localStorage.setItem(STORAGE_KEY, JSON.stringify(st)); }
+  function reset() { root.localStorage.removeItem(STORAGE_KEY); }
 
   var api = {
-    STATUS_LABELS: STATUS_LABELS,
-    QUOTE_VALID_DAYS: QUOTE_VALID_DAYS,
-    newState: newState,
-    user: user, dealer: dealer, quote: quote, policy: policy,
-    canIssue: canIssue,
-    quoteStatus: quoteStatus,
-    visibleQuotes: visibleQuotes,
-    visiblePolicies: visiblePolicies,
-    createQuote: createQuote,
-    recalcQuote: recalcQuote,
-    selectOffer: selectOffer,
-    selectedOffers: selectedOffers,
-    requestIssue: requestIssue,
-    rejectRequest: rejectRequest,
-    issueQuote: issueQuote,
-    cancelPolicy: cancelPolicy,
-    dealerReport: dealerReport,
-    updateTariff: updateTariff,
-    updateDealer: updateDealer,
-    load: load, save: save, reset: reset
+    STATUS: STATUS, CHECK_FIELDS: CHECK_FIELDS, PLATE_LATE_DAYS: PLATE_LATE_DAYS,
+    newState: newState, user: user, dealer: dealer, sale: sale, policy: policy, salePolicies: salePolicies,
+    sbmBasamak: sbmBasamak, quote: quote, duplicateFor: duplicateFor, issueSale: issueSale, saleTotal: saleTotal,
+    registerPlate: registerPlate, resolveCorrection: resolveCorrection, cancelPolicy: cancelPolicy,
+    visibleSales: visibleSales, daysWaiting: daysWaiting, report: report,
+    updateInsurer: updateInsurer, updateDealer: updateDealer,
+    getPath: getPath, load: load, save: save, reset: reset
   };
-
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (node) module.exports = api;
   else root.Store = api;
 })(this);

@@ -1,0 +1,1 @@
+pdfjs-dist 3.11.174 (Mozilla, Apache-2.0) — npm'den değiştirilmeden alındı. Faturadaki PDF metnini tarayıcıda okumak için.

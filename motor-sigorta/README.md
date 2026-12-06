@@ -1,75 +1,75 @@
-# Moto Sigorta — bayi teklif ve poliçe programı (DEMO)
+# Moto Sigorta — bayi poliçe programı (DEMO)
 
-Motosiklet bayileri için basit sigorta teklif ve poliçe kesme programının **tanıtım sürümü**.
-Bir acente merkezi ve ona bağlı birden çok bayi aynı ekrandan çalışır.
+Motosiklet mağazalarındaki **plasiyerler** için sade bir sigorta ekranı: proforma veya faturayı yükle,
+teklifi gör, **Poliçeyi kes**. Ruhsat gelince plakayı girip bilgileri karşılaştır.
 
-> **Bu bir demodur.** Gerçek bir sigorta şirketine bağlanmaz, gerçek poliçe üretmez.
-> Şirket adları (Demo Sigorta A/B/C), tarife, müşteri ve araç kayıtları örnektir. Tüm belgelerde
+> **Bu bir demodur.** Gerçek sigorta şirketine veya SBM'ye bağlanmaz, gerçek poliçe üretmez.
+> Şirketler (Demo Sigorta A/B/C), tarife, basamak sorgusu ve kayıtlar örnektir. Belgelerde
 > "DEMO – GEÇERSİZ" filigranı ve poliçe numaralarında `DEMO-` öneki vardır.
 
 ## Çalıştırma
 
-Kurulum gerekmez: `index.html` dosyasını tarayıcıda açın. Veriler tarayıcının yerel deposunda
-(localStorage) tutulur; **Panel → Demo verisini sıfırla** örnek kayıtları yeniden yükler.
+Kurulum gerekmez: `index.html` dosyasını tarayıcıda açın. Veriler tarayıcıda (localStorage) tutulur.
+Üst şeritteki **Demo kullanıcı** listesinden plasiyer ve acente arasında geçilir.
 
-Testler (Node 20+): `npm test` veya `node --test tests/*.test.js`
+Testler (Node 20+): `npm test`
 
-## Ürünler
+## Plasiyer: üç adım
 
-| Ürün | Demo fiyatlama |
+1. **Faturayı yükle** — PDF ya da fotoğraf. PDF'teki metinden şunlar otomatik okunur:
+   - Sigortalı: T.C. kimlik no (bireysel) veya vergi no (kurumsal), ad soyad / unvan, telefon
+   - Araç: şasi no, motor no, marka, model, model yılı, silindir, kullanım tarzı (hususi/ticari),
+     fatura bedeli (KDV dahil genel toplam)
+   Faturada bulunamayan alanlar **sarı** işaretlenir. Bayinin kendi vergi numarası satıcı olarak tanınır,
+   alıcı sanılmaz. Fotoğraf ve taranmış PDF'te otomatik okuma yoktur; belge yanda gösterilir, bilgiler elle girilir.
+2. **Teklifi gör** — Zorunlu Trafik ve Kasko seçili gelir, Ferdi Kaza isteğe bağlıdır. Her ürün için en uygun
+   şirket ve fiyat gösterilir, istenirse şirket değiştirilir. Hasarsızlık basamağı **beyan edilmez**, sigortalının
+   kimliğinden sorgulanır (demoda taklit edilir: kayıt yoksa 4. basamak).
+3. **Poliçeyi kes** — "Ödeme alındı" işaretlenince poliçeler kesilir. Plaka yerine bayinin **il plaka kodu**
+   (ör. 64) yazılır. Aynı şasiye yürürlükte aynı ürün varsa kesim engellenir.
+
+**Ruhsat gelince** — Poliçelerim → **Ruhsat geldi**: plakayı girin; şasi no, motor no ve ad-soyad / unvan için
+"Aynı / Farklı" seçin.
+- Hepsi aynıysa plaka **zeyilnameyle** tüm poliçelere hemen işlenir.
+- Farklılık varsa doğru değer yazılır ve düzeltme **acenteye** gider.
+
+## Acente
+
+| Ekran | Ne yapar |
 |---|---|
-| Zorunlu Trafik | Silindir sınıfına göre taban prim × hasarsızlık basamağı (0–7) katsayısı |
-| Motosiklet Kasko | Araç bedeli × silindir sınıfı oranı × sürücü yaşı × araç yaşı katsayısı, %2 muafiyet indirimi, asgari prim, azami araç yaşı |
-| Ferdi Kaza | Teminat tutarına göre kişi başı prim × kişi (sürücü / sürücü + yolcu) |
+| İşler | Düzeltme taleplerini onaylar (plaka + düzeltmeler tek zeyilname) veya notla geri çevirir; plakası 30 günü geçen dosyaları görür |
+| Dosyalar | Tüm bayilerin dosyaları; poliçe iptali (gün esaslı iade) |
+| Rapor | Aylık, bayi bazında dosya, poliçe, iptal, plaka bekleyen, prim ve komisyon; CSV kopyalama |
+| Ayarlar | Şirketleri açıp kapatma, fiyat katsayısı ve komisyon; bayiler (il kodu, vergi no, komisyon payı) |
 
-Her şirketin ürün bazında fiyat katsayısı ve komisyon oranı vardır. Brüt prim = net + BSMV (demo: tek oran %5).
-Tüm değerler **Tarife** ekranından acente tarafından değiştirilebilir. Değişiklik kaydedilmiş teklifleri etkilemez.
+## Demo fiyatlama
 
-## İş akışı
+- **Trafik:** silindir sınıfı taban primi × basamak katsayısı × kullanım (ticari ×1,3)
+- **Kasko:** fatura bedeli × silindir sınıfı oranı × kullanım (ticari ×1,25), asgari prim
+- **Ferdi Kaza:** 250.000 TL teminat, kişi başı sabit prim (sürücü veya sürücü + yolcu)
 
-1. **Teklif:** Bayi (veya bayi adına acente) müşteri ve motosiklet bilgilerini girer. Fiyatlar yazdıkça tüm
-   aktif şirketler için hesaplanır, her ürün için en ucuzu önceden seçilir. Teklif 15 gün geçerlidir.
-2. **Poliçe talebi:** Doğrudan kesim yetkisi olmayan bayi teklifi acenteye gönderir. Acente
-   **poliçeyi keser** ya da gerekçe yazarak **reddeder**. Bayi düzeltip yeniden talep gönderebilir.
-3. **Poliçe kesme:** Tahsilat ve bilgilendirme onayı işaretlenmeden poliçe kesilmez. Seçilen her ürün
-   için ayrı poliçe numarası üretilir (`DEMO-TRF/KSK/FKZ-yıl-sıra`), süre 1 yıldır.
-4. **İptal:** Yalnızca acente yapar. Gün esaslı iade hesaplanır, prim ve komisyon iadeleri rapordan düşülür.
-5. **Süresi dolan teklif** güncel tarifeyle yeniden hesaplanınca tekrar kullanılabilir.
-
-## Roller
-
-| | Acente | Bayi |
-|---|---|---|
-| Teklif alma | Tüm bayiler adına | Yalnız kendi adına |
-| Görülen kayıtlar | Hepsi | Yalnız kendi bayisinin |
-| Poliçe kesme | Evet | Yalnız "doğrudan kesim" açıksa |
-| Talep reddetme, iptal, tarife, bayi yönetimi | Evet | Hayır |
-| Komisyon görünümü | Acente komisyonu + bayi payı | Yalnız bayi payı |
-
-Üst şeritteki **Kullanıcı** listesinden roller arasında geçilir (demo: parola yok).
-
-## Doğrulamalar
-
-T.C. kimlik no algoritma kontrolü, cep telefonu (5XX…), plaka (01–81 il kodu), 17 karakterli şasi no
-(I/O/Q yok), en az 16 yaş, model yılı, geçmiş başlangıç tarihi engeli, kasko için araç bedeli.
-Listelerde T.C. kimlik no maskelenir.
+Şirket katsayısı uygulanır, net prime %5 BSMV eklenir (demo sadeleştirmesi). Taban tarife `js/pricing.js` içindedir.
 
 ## Dosyalar
 
 ```
-index.html        Uygulama kabuğu
-css/app.css       Görünüm (masaüstü, 720px, telefon, yazdırma)
-js/pricing.js     Prim hesabı ve gün esaslı iade (saf fonksiyonlar)
-js/validation.js  Form doğrulamaları
-js/store.js       İş kuralları: teklif, talep, red, kesim, iptal, rapor, yetkiler, localStorage
-js/app.js         Ekranlar
-tests/            Node test runner ile çekirdek testleri
+index.html            Uygulama kabuğu
+css/app.css           Görünüm (telefon öncelikli, yazdırma)
+js/invoice.js         Fatura/proforma metninden bilgi okuma
+js/pricing.js         Prim hesabı, gün esaslı iade
+js/validation.js      TCKN, VKN, plaka, şasi, motor no, telefon doğrulamaları
+js/store.js           İş kuralları: kesim, ruhsat kontrolü, düzeltme, zeyilname, iptal, rapor, yetkiler
+js/samples.js         Örnek proforma metinleri
+js/app.js             Ekranlar
+ornek/                Denemek için örnek proforma ve e-fatura PDF'leri
+vendor/pdfjs/         pdf.js 3.11.174 (Mozilla, Apache-2.0): PDF metnini tarayıcıda okur
+tests/                Çekirdek testleri (node:test)
 ```
 
 ## Gerçek kullanıma geçiş için gerekenler
 
-- Sigorta şirketlerinin web servis (teklif/poliçe) entegrasyonu ve acente yetki belgesi; trafik ve kasko için
-  SBM sorguları (basamak, hasar geçmişi, araç bilgisi) şirket servisleri üzerinden gelir.
-- Gerçek tarife ve vergi kalemleri (BSMV, THGF vb.) şirketten alınmalı; demo tarife yalnızca örnektir.
-- Sunucu tarafı veritabanı, parolalı giriş ve KVKK kapsamında aydınlatma/açık rıza kayıtları.
-- Tahsilat (kredi kartı / POS) entegrasyonu ve resmî poliçe PDF'i şirket sisteminden alınmalı.
+- Sigorta şirketlerinin teklif/poliçe/zeyilname web servisleri ve acente yetkisi. Basamak, hasar geçmişi ve
+  kimlik bilgisi şirket servisleri üzerinden SBM'den gelir.
+- Fotoğraf ve taranmış faturalar için OCR, ya da bayi yazılımından e-fatura (UBL) aktarımı.
+- Gerçek tarife ve vergi kalemleri; sunucu tarafı veritabanı, parolalı giriş, KVKK aydınlatma ve rıza kayıtları.
+- Tahsilat (POS) entegrasyonu; resmî poliçe PDF'i şirket sisteminden alınmalı.

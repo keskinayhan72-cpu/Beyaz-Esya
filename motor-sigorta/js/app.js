@@ -1,33 +1,30 @@
-/* Moto Sigorta — arayüz (DEMO). Pricing, Validation ve Store'u kullanır. */
+/* Moto Sigorta — arayüz (DEMO). */
 {
   'use strict';
 
-  const P = window.Pricing, V = window.Validation, S = window.Store;
+  const P = window.Pricing, V = window.Validation, S = window.Store, I = window.Invoice, X = window.Samples;
   const view = document.getElementById('view');
   const nav = document.getElementById('nav');
   const whoSel = document.getElementById('who');
-
-  const CITIES = ['Adana','Adıyaman','Afyonkarahisar','Ağrı','Aksaray','Amasya','Ankara','Antalya','Ardahan','Artvin','Aydın','Balıkesir','Bartın','Batman','Bayburt','Bilecik','Bingöl','Bitlis','Bolu','Burdur','Bursa','Çanakkale','Çankırı','Çorum','Denizli','Diyarbakır','Düzce','Edirne','Elazığ','Erzincan','Erzurum','Eskişehir','Gaziantep','Giresun','Gümüşhane','Hakkari','Hatay','Iğdır','Isparta','İstanbul','İzmir','Kahramanmaraş','Karabük','Karaman','Kars','Kastamonu','Kayseri','Kilis','Kırıkkale','Kırklareli','Kırşehir','Kocaeli','Konya','Kütahya','Malatya','Manisa','Mardin','Mersin','Muğla','Muş','Nevşehir','Niğde','Ordu','Osmaniye','Rize','Sakarya','Samsun','Şanlıurfa','Siirt','Sinop','Şırnak','Sivas','Tekirdağ','Tokat','Trabzon','Tunceli','Uşak','Van','Yalova','Yozgat','Zonguldak'];
-  const BRANDS = ['Arora','Bajaj','BMW Motorrad','CFMoto','Ducati','Harley-Davidson','Hero','Honda','Kawasaki','Kuba','KTM','Kymco','Mondial','Peugeot','RKS','Royal Enfield','Suzuki','SYM','Triumph','TVS','Vespa','Volta','Yamaha','Yuki'];
-  const CANCEL_REASONS = ['Araç satıldı','Müşteri talebi','Hatalı düzenleme','Araç hurdaya ayrıldı','Diğer'];
+  const CANCEL_REASONS = ['Araç satışı iptal edildi', 'Müşteri vazgeçti', 'Hatalı düzenleme', 'Araç başka şirkette sigortalandı', 'Diğer'];
 
   /* ---------- yardımcılar ---------- */
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const tl = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2 });
-  const money = n => `<span class="money">${esc(tl.format(n || 0))}</span>`;
+  const tl = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
   const moneyText = n => tl.format(n || 0);
-  const pct = n => '%' + String(n).replace('.', ',');
+  const money = n => `<span class="money">${esc(moneyText(n))}</span>`;
   const pad2 = n => String(n).padStart(2, '0');
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
   const nowIso = () => new Date().toISOString();
   const dateTr = iso => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '';
-  const dateTimeTr = iso => { if (!iso) return ''; const d = new Date(iso); return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
-  const maskTckn = t => t ? t.slice(0, 3) + '*****' + t.slice(8) : '';
+  const localDay = iso => { const d = new Date(iso); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+  const maskId = t => t ? t.slice(0, 3) + '*'.repeat(t.length - 6) + t.slice(-3) : '';
   const phoneTr = p => p && p.length === 10 ? `0${p.slice(0, 3)} ${p.slice(3, 6)} ${p.slice(6, 8)} ${p.slice(8)}` : (p || '');
   const prodName = p => P.PRODUCTS[p] || p;
-  const chip = st => `<span class="chip ${esc(st)}">${esc(S.STATUS_LABELS[st] || st)}</span>`;
-  const getPath = (o, path) => path.split('.').reduce((a, k) => a == null ? a : a[k], o);
-  const setPath = (o, path, v) => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; };
+  const chip = (st, extra) => `<span class="chip ${esc(st)}">${esc(extra || S.STATUS[st] || st)}</span>`;
+  const plateText = v => v.plate || `${v.plateCode} · plaka bekleniyor`;
+  const getPath = (o, p) => p.split('.').reduce((a, k) => a == null ? a : a[k], o);
+  const setPath = (o, p, v) => { const ks = p.split('.'), last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; };
 
   let toastTimer = 0;
   function toast(msg, bad) {
@@ -35,230 +32,714 @@
     t.textContent = msg;
     t.className = 'show' + (bad ? ' bad' : '');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.className = ''; }, 3200);
+    toastTimer = setTimeout(() => { t.className = ''; }, 3400);
   }
 
-  /* Kendi onay penceremiz (alert/confirm kullanılmaz). */
-  function ask(opts) {
-    const dlg = document.getElementById('dlg');
-    document.getElementById('dlg-title').textContent = opts.title;
-    document.getElementById('dlg-body').innerHTML = opts.body || '';
+  function ask(o) {
+    const dlg = document.getElementById('dlg'), form = document.getElementById('dlg-form');
+    document.getElementById('dlg-title').textContent = o.title;
+    document.getElementById('dlg-body').innerHTML = o.body || '';
     const ok = document.getElementById('dlg-ok');
-    ok.textContent = opts.ok || 'Tamam';
-    ok.className = opts.danger ? 'danger' : '';
+    ok.textContent = o.ok || 'Tamam';
+    ok.className = o.danger ? 'danger' : '';
+    if (o.bind) o.bind(form);
     return new Promise(resolve => {
-      const form = document.getElementById('dlg-form');
-      const done = val => { form.onsubmit = null; document.getElementById('dlg-cancel').onclick = null; dlg.onclose = null; if (dlg.open) dlg.close(); resolve(val); };
+      const done = v => { form.onsubmit = null; dlg.onclose = null; if (dlg.open) dlg.close(); resolve(v); };
       form.onsubmit = e => {
         e.preventDefault();
-        if (opts.validate) { const m = opts.validate(form); if (m) { toast(m, true); return; } }
+        const m = o.validate && o.validate(form);
+        if (m) { toast(m, true); return; }
         done(form);
       };
       document.getElementById('dlg-cancel').onclick = () => done(null);
       dlg.onclose = () => done(null);
       try { dlg.showModal(); } catch (e) { dlg.setAttribute('open', ''); }
-      const first = dlg.querySelector('#dlg-body input, #dlg-body select, #dlg-body textarea');
-      if (first) first.focus();
     });
-  }
-
-  function tryPrint() {
-    try { window.print(); } catch (e) { /* önizlemede kapalı olabilir */ }
   }
 
   /* ---------- durum ---------- */
-  let state = null;
-  let memoryOnly = false;
-  let me = 'u1';
-  let draft = null;
+  let state = null, me = 'u2', memoryOnly = false, draft = null;
 
   function persist() {
+    try { S.save(state); memoryOnly = false; return; } catch (e) { /* kota dolmuş olabilir */ }
+    // Eski dosyaların fatura önizlemelerini at, tekrar dene
+    state.sales.slice(5).forEach(sl => { if (sl.doc) sl.doc.thumb = ''; });
     try { S.save(state); memoryOnly = false; } catch (e) { memoryOnly = true; }
-  }
-
-  function makeTckn(nine) {
-    const d = nine.split('').map(Number);
-    const odd = d[0] + d[2] + d[4] + d[6] + d[8];
-    const even = d[1] + d[3] + d[5] + d[7];
-    d.push(((odd * 7 - even) % 10 + 10) % 10);
-    d.push(d.reduce((a, b) => a + b, 0) % 10);
-    return d.join('');
-  }
-
-  /* Son üç haftaya yayılmış örnek kayıtlar: kesilmiş, iptal, bekleyen, reddedilen, süresi dolan. */
-  function seed() {
-    const s = S.newState();
-    const t = today();
-    const ago = n => P.addDays(t, -n);
-    const opts = (basamak, muafiyet, teminat, kisi) => ({ trafik: { basamak }, kasko: { muafiyet }, ferdi: { teminat, kisi } });
-    const rows = [
-      { ago: 20, u: 'u2', c: ['Mehmet Yılmaz', '284619375', '1996-03-14', '05321234567', 'İstanbul'], v: ['Honda', 'PCX 125', 2026, 125, '34 KLM 482', 'MLHJF8811R5100231', 162000], p: ['trafik', 'kasko'], o: opts(4, false, 250000, 1), then: 'issue' },
-      { ago: 18, u: 'u3', c: ['Ayşe Demir', '371950264', '1988-11-02', '05447654321', 'İzmir'], v: ['Yamaha', 'NMAX 155', 2025, 155, '35 AYD 77', 'MH3SG6110R0012345', 185000], p: ['trafik', 'kasko', 'ferdi'], o: opts(6, true, 250000, 2), then: 'issue' },
-      { ago: 17, u: 'u4', c: ['Can Arslan', '519283746', '2003-07-21', '05055551212', 'Ankara'], v: ['Kuba', 'Blueberry 50', 2026, 50, '', 'LXYPCB0A5S0000871', 0], p: ['trafik'], o: opts(4, false, 100000, 1), then: 'none' },
-      { ago: 12, u: 'u2', c: ['Zeynep Kaya', '602847193', '1979-01-30', '05301112233', 'Kocaeli'], v: ['BMW Motorrad', 'R 1250 GS', 2024, 1254, '41 ZK 1250', 'WB10M1209R6M12345', 1450000], p: ['trafik', 'kasko'], o: opts(7, true, 500000, 1), then: 'cancel' },
-      { ago: 9, u: 'u3', c: ['Emre Şahin', '438172659', '1999-05-05', '05425550099', 'Manisa'], v: ['CFMoto', '250 NK', 2026, 249, '45 ES 250', 'LCETDKP08S1000456', 210000], p: ['trafik', 'ferdi'], o: opts(4, false, 100000, 1), then: 'issue' },
-      { ago: 5, u: 'u4', c: ['Hakan Çelik', '715364829', '1992-09-17', '05387778899', 'Ankara'], v: ['Mondial', 'Drift L 125', 2026, 125, '06 HC 125', 'LZSJCNLB3S1234567', 98000], p: ['trafik', 'kasko'], o: opts(3, false, 250000, 1), then: 'reject' },
-      { ago: 2, u: 'u2', c: ['Elif Aydın', '826193547', '2001-12-08', '05336667788', 'İstanbul'], v: ['Vespa', 'Primavera 150', 2026, 155, '', 'ZAPMA1100S0123456', 240000], p: ['trafik', 'kasko', 'ferdi'], o: opts(4, false, 250000, 1), then: 'request' },
-      { ago: 1, u: 'u4', c: ['Murat Koç', '193746258', '1985-04-11', '05069998877', 'Konya'], v: ['Honda', 'CB 650R', 2025, 649, '42 MK 650', 'JH2RH0610SK000321', 520000], p: ['trafik', 'kasko'], o: opts(5, true, 250000, 1), then: 'request' },
-      { ago: 0, u: 'u3', c: ['Deniz Öztürk', '347261958', '1994-06-25', '05554443322', 'İzmir'], v: ['RKS', 'Bitter 125', 2026, 125, '', 'LRPRKS125S0099887', 85000], p: ['trafik', 'kasko', 'ferdi'], o: opts(4, false, 100000, 1), then: 'none' }
-    ];
-    rows.forEach((r, i) => {
-      const day = ago(r.ago);
-      const at = `${day}T${pad2(9 + (i % 8))}:${pad2((i * 13) % 60)}:00`;
-      const iso = new Date(at).toISOString();
-      const form = {
-        customer: { name: r.c[0], tckn: makeTckn(r.c[1]), birthDate: r.c[2], phone: r.c[3], city: r.c[4] },
-        vehicle: { brand: r.v[0], model: r.v[1], year: r.v[2], cc: r.v[3], plate: r.v[4], newRegistration: !r.v[4], vin: r.v[5], value: r.v[6] },
-        products: r.p, options: r.o, startDate: day
-      };
-      const q = S.createQuote(s, form, r.u, day, iso);
-      const later = new Date(new Date(at).getTime() + 3600e3).toISOString();
-      if (r.then === 'issue' || r.then === 'cancel') {
-        if (!S.canIssue(s, S.user(s, r.u), q)) S.requestIssue(s, q.id, r.u, day, later);
-        S.issueQuote(s, q.id, 'u1', day, later);
-      }
-      if (r.then === 'cancel') {
-        const pid = q.policyIds.find(id => S.policy(s, id).product === 'kasko');
-        S.cancelPolicy(s, pid, 'u1', ago(3), 'Müşteri talebi', new Date(`${ago(3)}T11:20:00`).toISOString());
-      }
-      if (r.then === 'request' || r.then === 'reject') S.requestIssue(s, q.id, r.u, day, later);
-      if (r.then === 'reject') S.rejectRequest(s, q.id, 'u1', 'Şasi numarası ruhsatla uyuşmuyor; ruhsat fotoğrafını kontrol edin.', later);
-    });
-    return s;
-  }
-
-  function sampleDraft() {
-    return {
-      dealerId: S.user(state, me).role === 'acente' ? 'd1' : '',
-      customer: { name: 'Selin Acar', tckn: makeTckn('452819367'), birthDate: '1998-08-19', phone: '0532 404 50 60', city: 'İstanbul' },
-      vehicle: { brand: 'Yamaha', model: 'XMAX 250', year: String(new Date().getFullYear()), cc: '249', plate: '', newRegistration: true, vin: 'VG5SG4110S0012399', value: '345000' },
-      products: ['trafik', 'kasko', 'ferdi'],
-      options: { trafik: { basamak: 4 }, kasko: { muafiyet: false }, ferdi: { teminat: 250000, kisi: 2 } },
-      startDate: today(), sel: {}
-    };
-  }
-
-  function blankDraft() {
-    return {
-      dealerId: '',
-      customer: { name: '', tckn: '', birthDate: '', phone: '', city: '' },
-      vehicle: { brand: '', model: '', year: String(new Date().getFullYear()), cc: '', plate: '', newRegistration: false, vin: '', value: '' },
-      products: ['trafik'],
-      options: { trafik: { basamak: 4 }, kasko: { muafiyet: false }, ferdi: { teminat: 250000, kisi: 1 } },
-      startDate: today(), sel: {}
-    };
   }
 
   const meUser = () => S.user(state, me);
   const isAgency = () => meUser().role === 'acente';
-  const dealerName = id => { const d = S.dealer(state, id); return d ? d.name : '—'; };
+  const dealerOf = id => S.dealer(state, id) || { name: '—', plateCode: '' };
+  const allVkns = () => state.dealers.map(d => d.vkn).filter(Boolean);
+
+  /* Son beş haftaya yayılmış örnek dosyalar: plaka bekleyen (biri gecikmiş), tamamlanan, düzeltme bekleyen, iptalli. */
+  function seed() {
+    const s = S.newState(), t = today(), ago = n => P.addDays(t, -n), yr = Number(t.slice(0, 4));
+    s.sbm[V.makeTckn('371950264')] = 6;
+    const at = (n, h) => new Date(`${ago(n)}T${pad2(h)}:${pad2((n * 7) % 60)}:00`).toISOString();
+    const mk = (n, u, ins, veh, products, sel) => S.issueSale(s, {
+      insured: { idNo: ins[0], name: ins[1], phone: ins[2] },
+      vehicle: { brand: veh[0], model: veh[1], year: yr, cc: veh[2], value: veh[3], vin: veh[4], engineNo: veh[5], usage: veh[6] || 'hususi', plateCode: S.dealer(s, S.user(s, u).dealerId).plateCode },
+      products, ferdiKisi: 1, selection: sel || {}, paid: true, doc: { name: `proforma-${veh[4].slice(-6)}.pdf`, kind: 'proforma', thumb: '' }
+    }, u, ago(n), at(n, 10 + (n % 6)));
+    const same = { vin: { same: true }, engineNo: { same: true }, name: { same: true } };
+
+    mk(38, 'u2', [V.makeTckn('284619375'), 'Mehmet Yılmaz', '05321234567'], ['Honda', 'PCX 125', 125, 162000, 'MLHJF8811R5100777', 'JF81E-5100777'], ['trafik', 'kasko']);
+    const s2 = mk(25, 'u3', [V.makeTckn('371950264'), 'Ayşe Demir', '05447654321'], ['Yamaha', 'NMAX 155', 155, 185000, 'MH3SG6110R0012345', 'G3J8E-0012345'], ['trafik', 'kasko', 'ferdi']);
+    S.registerPlate(s, s2.id, 'u3', { plate: '34 AYD 155', items: same }, at(10, 15));
+    mk(20, 'u4', [V.makeVkn('123498765'), 'Hızlı Kurye Lojistik A.Ş. (Demo)', '02124441234'], ['Kuba', 'Trendy 125', 125, 69000, 'LXYPCB0A5S0000871', 'KB125-0000871', 'ticari'], ['trafik']);
+    const s4 = mk(12, 'u2', [V.makeTckn('602847193'), 'Zeynep Kaya', '05301112233'], ['BMW Motorrad', 'R 1250 GS', 1254, 1450000, 'WB10M1209R6M12345', '12EAA-M12345'], ['trafik', 'kasko'], { kasko: 'B' });
+    S.registerPlate(s, s4.id, 'u2', { plate: '64 ZK 1250', items: { vin: { same: true }, engineNo: { same: false, value: '12EAA-M12354' }, name: { same: true } } }, at(1, 11));
+    const s5 = mk(6, 'u2', [V.makeTckn('438172659'), 'Emre Şahin', '05425550099'], ['CFMoto', '250 NK', 249, 210000, 'LCETDKP08S1000456', '249MT-1000456'], ['trafik', 'kasko', 'ferdi']);
+    const ferdi = S.salePolicies(s, s5).find(p => p.product === 'ferdi');
+    S.cancelPolicy(s, ferdi.id, 'u1', ago(4), 'Müşteri vazgeçti', at(4, 14));
+    mk(1, 'u2', [V.makeTckn('826193547'), 'Elif Aydın', '05336667788'], ['Vespa', 'Primavera 150', 155, 240000, 'ZAPMA1100S0123456', 'M73E-0123456'], ['trafik', 'kasko']);
+    mk(0, 'u3', [V.makeTckn('193746258'), 'Murat Koç', '05069998877'], ['Honda', 'CB 650R', 649, 520000, 'JH2RH0610SK000321', 'RH06E-000321'], ['trafik', 'kasko']);
+    return s;
+  }
 
   /* ---------- gezinme ---------- */
   function navItems() {
-    const pending = isAgency() ? state.quotes.filter(q => S.quoteStatus(q, today()) === 'talep').length : 0;
-    const items = [
-      ['panel', 'Panel'], ['yeni-teklif', 'Yeni teklif'], ['teklifler', 'Teklifler', pending], ['policeler', 'Poliçeler'], ['rapor', 'Rapor']
-    ];
-    if (isAgency()) items.push(['tarife', 'Tarife'], ['bayiler', 'Bayiler']);
-    return items;
+    const sales = S.visibleSales(state, meUser());
+    if (isAgency()) {
+      const corr = sales.filter(x => x.status === 'duzeltme').length;
+      return [['isler', 'İşler', corr], ['dosyalar', 'Dosyalar'], ['rapor', 'Rapor'], ['ayarlar', 'Ayarlar']];
+    }
+    const waiting = sales.filter(x => x.status === 'plaka_bekliyor' || x.status === 'duzeltme').length;
+    return [['yeni', 'Yeni poliçe'], ['policelerim', 'Poliçelerim', waiting]];
   }
 
-  function renderChrome(active) {
-    nav.innerHTML = navItems().map(([h, label, n]) =>
-      `<a href="#${h}"${active === h ? ' aria-current="page"' : ''}>${esc(label)}${n ? `<span class="count">${n}</span>` : ''}</a>`).join('');
-    whoSel.innerHTML = state.users.map(u => `<option value="${esc(u.id)}"${u.id === me ? ' selected' : ''}>${esc(u.name)}</option>`).join('');
-  }
-
-  function go(hash) {
-    if (location.hash === '#' + hash) render(); else location.hash = hash;
-  }
+  function go(h) { if (location.hash === '#' + h) render(); else location.hash = h; }
 
   function render() {
-    const h = decodeURIComponent(location.hash.slice(1)) || 'panel';
-    let m, active = h, html;
+    const home = isAgency() ? 'isler' : 'yeni';
+    const h = decodeURIComponent(location.hash.slice(1)) || home;
+    let m, active = h, out;
+    view.className = 'wrap';
     try {
-      if (h === 'panel') html = viewPanel();
-      else if (h === 'yeni-teklif') html = viewNewQuote();
-      else if (h === 'teklifler') html = viewQuotes();
-      else if (h === 'policeler') html = viewPolicies();
-      else if (h === 'rapor') html = viewReport();
-      else if (h === 'tarife' && isAgency()) html = viewTariff();
-      else if (h === 'bayiler' && isAgency()) html = viewDealers();
-      else if ((m = /^teklif-(q\d+)$/.exec(h))) { active = 'teklifler'; html = viewQuote(m[1]); }
-      else if ((m = /^police-(p\d+)$/.exec(h))) { active = 'policeler'; html = viewPolicy(m[1]); }
-      else if ((m = /^belge-teklif-(q\d+)$/.exec(h))) { active = 'teklifler'; html = viewQuoteDoc(m[1]); }
-      else if ((m = /^belge-police-(p\d+)$/.exec(h))) { active = 'policeler'; html = viewPolicyDoc(m[1]); }
-      else { active = 'panel'; html = notFound('Sayfa bulunamadı veya bu kullanıcıyla erişilemiyor.'); }
-    } catch (e) {
-      html = notFound(e.message);
-    }
-    renderChrome(active);
-    view.innerHTML = html.html || html;
-    if (html.bind) html.bind();
-    labelStacks();
+      if (h === 'yeni' && !isAgency()) out = viewNew();
+      else if (h === 'policelerim' || h === 'dosyalar') { active = isAgency() ? 'dosyalar' : 'policelerim'; out = viewSales(); }
+      else if (h === 'isler' && isAgency()) out = viewWork();
+      else if (h === 'rapor' && isAgency()) { view.className = 'wrap wide'; out = viewReport(); }
+      else if (h === 'ayarlar' && isAgency()) { view.className = 'wrap wide'; out = viewSettings(); }
+      else if ((m = /^dosya-(s\d+)$/.exec(h))) { active = isAgency() ? 'dosyalar' : 'policelerim'; out = viewSale(m[1]); }
+      else if ((m = /^ruhsat-(s\d+)$/.exec(h))) { active = isAgency() ? 'dosyalar' : 'policelerim'; out = viewRuhsat(m[1]); }
+      else if ((m = /^belge-(s\d+)$/.exec(h))) { active = ''; out = viewDocs(m[1]); }
+      else { location.replace('#' + home); return; }
+    } catch (e) { out = `<div class="card empty">${esc(e.message)}</div>`; }
+    nav.innerHTML = navItems().map(([k, label, n]) => `<a href="#${k}"${k === active ? ' aria-current="page"' : ''}>${esc(label)}${n ? `<span class="count">${n}</span>` : ''}</a>`).join('');
+    document.getElementById('who-line').textContent = isAgency() ? 'Acente paneli' : dealerOf(meUser().dealerId).name;
+    whoSel.innerHTML = state.users.map(u => `<option value="${esc(u.id)}"${u.id === me ? ' selected' : ''}>${esc(u.name)}</option>`).join('');
+    view.innerHTML = out.html || out;
+    if (out.bind) out.bind();
   }
 
-  /* Telefonda satır kartına dönüşen tablolarda her hücreye sütun adını yaz. */
-  function labelStacks() {
-    view.querySelectorAll('table.stack').forEach(t => {
-      const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent);
-      t.querySelectorAll('tbody tr').forEach(tr => [...tr.cells].forEach((td, i) => { if (heads[i]) td.dataset.l = heads[i]; }));
+  const notFound = () => `<div class="card empty"><p>Dosya bulunamadı veya bu kullanıcıyla açılamıyor.</p></div>`;
+
+  /* =========================================================
+     PLASİYER: Yeni poliçe — fatura yükle → kontrol et → kes
+     ========================================================= */
+  function blankDraft() {
+    return {
+      stage: 'upload', reading: false, doc: null, found: [], touched: [],
+      data: { insured: { idNo: '', name: '', phone: '' },
+        vehicle: { vin: '', engineNo: '', brand: '', model: '', year: today().slice(0, 4), cc: '', usage: 'hususi', value: '', plateCode: dealerOf(meUser().dealerId).plateCode } },
+      products: ['trafik', 'kasko'], ferdiKisi: 1, selection: {}, paid: false, saleId: null
+    };
+  }
+
+  function viewNew() {
+    if (!draft) draft = blankDraft();
+    if (draft.stage === 'done') return viewDone();
+    if (draft.stage === 'check') return viewCheck();
+    if (draft.reading) return `<h1>Fatura okunuyor</h1><div class="card" style="display:flex;gap:16px;align-items:center;margin-top:18px"><div class="spin"></div><p>${esc(draft.readingName)} içinden bilgiler çıkarılıyor…</p></div>`;
+    const html = `
+      <div class="head"><div><h1>Yeni poliçe</h1><p>Proforma veya faturayı yükleyin; bilgiler otomatik dolar.</p></div></div>
+      <label class="drop" id="drop" for="file">
+        <svg viewBox="0 0 72 72" aria-hidden="true"><rect x="14" y="6" width="44" height="58" rx="5" fill="none" stroke="currentColor" stroke-width="3" style="color:var(--cobalt)"/><path d="M24 22h24M24 31h24M24 40h14" stroke="var(--line)" stroke-width="3" stroke-linecap="round"/><circle cx="52" cy="54" r="13" fill="var(--cobalt)"/><path d="M52 60V48m-5 5 5-5 5 5" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <b>Faturayı yükle</b>
+        <span class="muted">PDF veya fotoğraf · dokunun ya da sürükleyip bırakın</span>
+        <input type="file" id="file" accept="application/pdf,image/*">
+      </label>
+      <div class="row" style="margin-top:16px">
+        <span class="muted small">Örnekle dene:</span>
+        ${X.SAMPLES.map((s, i) => `<button class="ghost sm" data-sample="${i}">${esc(s.title)}</button>`).join('')}
+        <span class="spacer"></span><button class="ghost sm" id="manual">Faturasız, elle gir</button>
+      </div>
+      <div class="note" style="margin-top:22px">Sıfır araçta poliçe, ruhsat çıkmadan fatura bilgileriyle kesilir. Plaka yerine il kodu yazılır; ruhsat gelince <b>Poliçelerim</b>'den plakayı girersiniz.</div>`;
+    return {
+      html, bind() {
+        const drop = document.getElementById('drop'), file = document.getElementById('file');
+        file.onchange = () => { if (file.files[0]) handleFile(file.files[0]); };
+        ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+        ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+        drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) handleFile(f); });
+        view.querySelectorAll('[data-sample]').forEach(b => { b.onclick = () => trySample(X.SAMPLES[Number(b.dataset.sample)]); });
+        document.getElementById('manual').onclick = () => { draft.stage = 'check'; render(); };
+      }
+    };
+  }
+
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      if (document.querySelector(`script[src="${src}"]`)) return res();
+      const s = document.createElement('script');
+      s.src = src; s.onload = () => res(); s.onerror = () => rej(new Error('PDF okuyucu yüklenemedi'));
+      document.head.appendChild(s);
     });
   }
 
-  function notFound(msg) {
-    return `<div class="panel empty"><p>${esc(msg)}</p><a class="btn ghost" href="#panel">Panele dön</a></div>`;
+  async function readPdf(buf) {
+    await loadScript('vendor/pdfjs/pdf.min.js');
+    await loadScript('vendor/pdfjs/pdf.worker.min.js'); // ana iş parçacığında çalışır; ayrı Worker gerekmez
+    const lib = window.pdfjsLib;
+    lib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
+    const pdf = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+    const parts = [];
+    for (let i = 1; i <= Math.min(pdf.numPages, 3); i++) {
+      const page = await pdf.getPage(i);
+      parts.push(I.itemsToText((await page.getTextContent()).items));
+    }
+    const page1 = await pdf.getPage(1);
+    const vp0 = page1.getViewport({ scale: 1 });
+    const vp = page1.getViewport({ scale: 900 / vp0.width });
+    const c = document.createElement('canvas');
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    await page1.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    return { text: parts.join('\n'), thumb: c.toDataURL('image/jpeg', 0.6) };
   }
 
-  /* ---------- Panel ---------- */
-  function viewPanel() {
-    const u = meUser(), t = today(), from = P.addDays(t, -29);
-    const rep = S.dealerReport(state, u, from, t);
-    const sum = f => P.round2(rep.reduce((a, r) => a + r[f], 0));
-    const quotes = S.visibleQuotes(state, u);
-    const agency = u.role === 'acente';
-    const pending = quotes.filter(q => S.quoteStatus(q, t) === 'talep');
-    const mine = quotes.filter(q => ['teklif', 'reddedildi', 'talep'].includes(S.quoteStatus(q, t)));
-    const expiring = quotes.filter(q => S.quoteStatus(q, t) === 'teklif' && P.daysBetween(t, q.validUntil) <= 3);
-    const maxGross = Math.max(1, ...rep.map(r => r.gross));
+  function imageToThumb(file) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 1200 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        res(c.toDataURL('image/jpeg', 0.65));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Fotoğraf açılamadı')); };
+      img.src = url;
+    });
+  }
 
-    const qRow = q => {
-      const sel = S.selectedOffers(q);
-      return `<tr class="link" data-go="teklif-${esc(q.id)}"><td class="nowrap"><a href="#teklif-${esc(q.id)}">${esc(q.no)}</a></td>${agency ? `<td>${esc(dealerName(q.dealerId))}</td>` : ''}<td>${esc(q.customer.name)}<br><span class="small muted">${esc(q.vehicle.brand)} ${esc(q.vehicle.model)}</span></td><td class="num">${money(sel.reduce((a, o) => a + o.gross, 0))}</td>${agency ? '' : `<td>${chip(S.quoteStatus(q, t))}</td>`}</tr>`;
-    };
-    const qTable = (list, emptyText) => list.length
-      ? `<div class="scroll"><table class="stack"><thead><tr><th>Teklif</th>${agency ? '<th>Bayi</th>' : ''}<th>Müşteri / araç</th><th class="num">Seçili toplam</th>${agency ? '' : '<th>Durum</th>'}</tr></thead><tbody>${list.map(qRow).join('')}</tbody></table></div>`
-      : `<p class="empty">${esc(emptyText)}</p>`;
+  function applyParsed(parsed, doc) {
+    const d = blankDraft();
+    if (parsed) {
+      Object.assign(d.data.insured, parsed.data.insured);
+      Object.assign(d.data.vehicle, parsed.data.vehicle, { plateCode: d.data.vehicle.plateCode });
+      if (!parsed.data.vehicle.year) d.data.vehicle.year = '';
+      d.found = parsed.found;
+    }
+    d.doc = doc;
+    d.stage = 'check';
+    draft = d;
+  }
+
+  async function handleFile(file) {
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    const isImg = /^image\//.test(file.type);
+    if (!isPdf && !isImg) { toast('PDF veya fotoğraf yükleyin', true); return; }
+    draft.reading = true; draft.readingName = file.name; render();
+    try {
+      if (isPdf) {
+        const r = await readPdf(await file.arrayBuffer());
+        const parsed = r.text.trim() ? I.parseInvoiceText(r.text, { excludeVkn: allVkns() }) : null;
+        applyParsed(parsed, { name: file.name, kind: parsed ? parsed.kind : '', thumb: r.thumb, scanned: !parsed });
+      } else {
+        applyParsed(null, { name: file.name, kind: '', thumb: await imageToThumb(file), isImage: true });
+      }
+    } catch (e) {
+      draft.reading = false;
+      toast(e.message || 'Belge okunamadı', true);
+    }
+    render();
+  }
+
+  async function trySample(sample) {
+    try {
+      const r = await fetch('ornek/' + sample.fileName);
+      if (!r.ok) throw new Error('yok');
+      const blob = await r.blob();
+      await handleFile(new File([blob], sample.fileName, { type: 'application/pdf' }));
+    } catch (e) {
+      // Dosyadan açıldığında (file://) örnek PDF okunamaz; aynı metni doğrudan işle
+      applyParsed(I.parseInvoiceText(sample.text, { excludeVkn: allVkns() }), { name: sample.fileName, kind: /proforma/i.test(sample.text) ? 'proforma' : 'fatura', thumb: '' });
+      render();
+    }
+  }
+
+  const FIELDS = [
+    { k: 'insured.idNo', l: 'T.C. kimlik no / vergi no', a: 'inputmode="numeric" maxlength="11" autocomplete="off"' },
+    { k: 'insured.phone', l: 'Telefon', a: 'inputmode="tel" autocomplete="off"' },
+    { k: 'insured.name', l: 'Ad soyad / şirket unvanı', a: 'autocomplete="off"', full: true },
+    { k: 'vehicle.vin', l: 'Şasi no', a: 'maxlength="17" autocomplete="off" style="text-transform:uppercase"' },
+    { k: 'vehicle.engineNo', l: 'Motor no', a: 'maxlength="20" autocomplete="off" style="text-transform:uppercase"' },
+    { k: 'vehicle.brand', l: 'Marka', a: 'list="brands" autocomplete="off"' },
+    { k: 'vehicle.model', l: 'Model', a: 'autocomplete="off"' },
+    { k: 'vehicle.year', l: 'Model yılı', a: 'inputmode="numeric" maxlength="4"' },
+    { k: 'vehicle.cc', l: 'Silindir (cc)', a: 'inputmode="numeric" maxlength="4"' },
+    { k: 'vehicle.value', l: 'Fatura bedeli, KDV dahil (TL)', a: 'inputmode="numeric"' },
+    { k: 'vehicle.plateCode', l: 'Plaka il kodu', a: 'inputmode="numeric" maxlength="2"', hint: 'Plaka çıkınca eklenir' }
+  ];
+
+  function isMissing(k) {
+    return !!draft.doc && !draft.found.includes(k) && !draft.touched.includes(k) && k !== 'vehicle.plateCode' && !String(getPath(draft.data, k) || '').trim();
+  }
+
+  const idTag = idNo => { const t = V.insuredTypeOf(idNo); return t ? `<span class="tag" id="idtag">${t === 'kurumsal' ? 'Kurumsal' : 'Bireysel'}</span>` : '<span id="idtag"></span>'; };
+
+  function fieldHtml(f) {
+    const miss = isMissing(f.k);
+    const label = f.l + (f.k === 'insured.idNo' ? idTag(draft.data.insured.idNo) : '');
+    return `<div class="f${f.full ? ' full' : ''}${miss ? ' miss' : ''}" data-f="${f.k}"><label for="f-${f.k}">${label}</label>
+      <input id="f-${f.k}" data-k="${f.k}" value="${esc(getPath(draft.data, f.k))}" ${f.a}>
+      <div class="hint">${miss ? 'Faturada bulunamadı, girin' : esc(f.hint || '')}</div><div class="err"></div></div>`;
+  }
+
+  function viewCheck() {
+    const d = draft, doc = d.doc;
+    const readable = FIELDS.filter(f => f.k !== 'vehicle.plateCode');
+    const okCount = readable.filter(f => d.found.includes(f.k)).length;
+    const docStrip = doc ? `
+      <div class="doc-strip">
+        ${doc.thumb ? `<img src="${esc(doc.thumb)}" alt="Yüklenen belge">` : '<div class="ph"></div>'}
+        <div class="info"><b>${esc(doc.name)}</b>
+          <span class="small muted">${doc.kind ? esc(doc.kind === 'proforma' ? 'Proforma fatura' : 'Fatura') + ' · ' : ''}${doc.isImage ? 'Fotoğraf: bilgileri fotoğrafa bakarak girin' : doc.scanned ? 'Taranmış PDF, metin yok: bilgileri elle girin' : `${okCount}/${readable.length} bilgi faturadan okundu`}</span>
+          ${!doc.isImage && !doc.scanned ? `<div class="readbar"><i style="width:${Math.round(okCount / readable.length * 100)}%"></i></div>` : ''}</div>
+        <button class="ghost sm" id="change">Değiştir</button>
+      </div>
+      ${doc.isImage || doc.scanned ? `<details open class="card"><summary class="small" style="cursor:pointer;font-weight:600">Belgeyi göster</summary><img class="photo" style="margin-top:10px" src="${esc(doc.thumb)}" alt="Yüklenen belge"></details>` : ''}` : '';
 
     const html = `
-      <div class="head"><div><h1>${agency ? 'Acente paneli' : esc(dealerName(u.dealerId))}</h1>
-        <p>Son 30 gün: ${dateTr(from)} – ${dateTr(t)}${memoryOnly ? ' · Tarayıcı depolaması kapalı, veriler sayfa kapanınca silinir.' : ''}</p></div>
-        <a class="btn" href="#yeni-teklif">Yeni teklif</a></div>
-      <div class="kpis">
-        <div class="kpi"><b>${sum('quotes')}</b><span>Teklif</span></div>
-        <div class="kpi"><b>${sum('policies')}</b><span>Poliçe (${sum('cancelled')} iptal)</span></div>
-        <div class="kpi"><b>${esc(moneyText(sum('gross')))}</b><span>Brüt prim, iadeler düşülmüş</span></div>
-        <div class="kpi"><b>${esc(moneyText(sum(agency ? 'commission' : 'dealerCommission')))}</b><span>${agency ? 'Acente komisyonu' : 'Bayi komisyon payı'}</span></div>
-      </div>
-      <div class="grid cols-2">
-        <section class="panel"><h2>${agency ? `Onay bekleyen talepler (${pending.length})` : 'Açık tekliflerim'}</h2>
-          ${agency ? qTable(pending, 'Bekleyen poliçe talebi yok.') : qTable(mine, 'Açık teklif yok.')}
-        </section>
-        <section class="panel">${agency
-          ? `<h2>Bayi üretimi, brüt prim</h2><div class="bars">${rep.map(r => `<div class="bar"><span>${esc(r.dealerName)}</span><div class="track"><div class="fill" style="width:${(r.gross / maxGross * 100).toFixed(1)}%"></div></div><span class="v">${money(r.gross)} · ${r.policies} poliçe</span></div>`).join('')}</div>
-             <hr><h3>Son işlemler</h3><ul class="small" style="margin:0;padding-left:18px">${state.log.slice(0, 7).map(l => `<li><span class="muted">${esc(dateTimeTr(l.at))}</span> ${esc(l.userName)}: ${esc(l.action)} ${esc(l.ref)}</li>`).join('')}</ul>`
-          : `<h2>Süresi dolmak üzere (3 gün)</h2>${qTable(expiring, 'Yakında süresi dolacak teklif yok.')}
-             <hr><p class="small muted">Teklifler ${S.QUOTE_VALID_DAYS} gün geçerlidir. ${S.dealer(state, u.dealerId).directIssue ? 'Bayiniz poliçeyi doğrudan kesebilir.' : 'Poliçe, talebiniz üzerine acente tarafından kesilir.'}</p>`}
-        </section>
-      </div>
-      <div class="row noprint" style="margin-top:24px"><span class="spacer"></span><button class="ghost" id="reset">Demo verisini sıfırla</button></div>`;
+      <div class="head"><div><h1>Bilgileri kontrol edin</h1><p>${doc ? 'Sarı alanlar faturada bulunamadı.' : 'Fatura bilgilerini girin.'}</p></div>${doc ? '' : '<button class="ghost sm" id="change">Fatura yükle</button>'}</div>
+      ${docStrip}
+      <form id="cform" class="card" novalidate>
+        <div class="grid">
+          ${FIELDS.map(fieldHtml).join('')}
+          <div class="f full" data-f="vehicle.usage"><label>Kullanım tarzı</label>
+            <div class="seg" role="group" aria-label="Kullanım tarzı">${Object.keys(P.USAGE).map(k => `<button type="button" data-usage="${k}" aria-pressed="${d.data.vehicle.usage === k}">${esc(P.USAGE[k])}${k === 'ticari' ? ' (kurye vb.)' : ''}</button>`).join('')}</div><div class="err"></div></div>
+        </div>
+        <datalist id="brands">${I.BRANDS.map(b => `<option value="${esc(b)}">`).join('')}</datalist>
+      </form>
+      <section class="card" id="offer" aria-live="polite"></section>`;
 
     return {
       html, bind() {
-        bindRowLinks();
+        const ch = document.getElementById('change');
+        if (ch) ch.onclick = () => { draft = blankDraft(); render(); };
+        const form = document.getElementById('cform');
+        form.addEventListener('submit', e => e.preventDefault());
+        form.addEventListener('input', e => {
+          const k = e.target.dataset.k;
+          if (!k) return;
+          setPath(draft.data, k, e.target.value);
+          if (!draft.touched.includes(k)) draft.touched.push(k);
+          const f = e.target.closest('.f');
+          f.classList.remove('miss', 'bad');
+          f.querySelector('.err').textContent = '';
+          f.querySelector('.hint').textContent = (FIELDS.find(x => x.k === k) || {}).hint || '';
+          if (k === 'insured.idNo') document.getElementById('idtag').outerHTML = idTag(e.target.value);
+          renderOffer();
+        });
+        form.querySelectorAll('[data-usage]').forEach(b => {
+          b.onclick = () => {
+            draft.data.vehicle.usage = b.dataset.usage;
+            form.querySelectorAll('[data-usage]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+            renderOffer();
+          };
+        });
+        renderOffer();
+      }
+    };
+  }
+
+  function renderOffer() {
+    const box = document.getElementById('offer');
+    if (!box) return;
+    const d = draft;
+    const q = S.quote(state, { insured: d.data.insured, vehicle: d.data.vehicle, products: P.PRODUCT_ORDER, ferdiKisi: d.ferdiKisi });
+    let total = 0;
+    const rows = P.PRODUCT_ORDER.map(p => {
+      const on = d.products.includes(p);
+      const r = q.offers[p];
+      let price = '', alt = '', need = '';
+      if (!r) need = q.need || '';
+      else if (r.error) need = r.error;
+      else {
+        if (!r.offers.some(o => o.insurerId === d.selection[p])) d.selection[p] = r.offers[0].insurerId;
+        const o = r.offers.find(x => x.insurerId === d.selection[p]);
+        if (on) total += o.gross;
+        price = `<div class="price">${money(o.gross)}<small>${esc(o.insurerName)}</small></div>`;
+        alt = r.offers.length > 1 && on ? `<div class="alt"><select id="alt-${p}" data-alt="${p}" aria-label="${esc(prodName(p))} için şirket">${r.offers.map(x => `<option value="${esc(x.insurerId)}"${x.insurerId === o.insurerId ? ' selected' : ''}>${esc(x.insurerName)} · ${esc(moneyText(x.gross))}</option>`).join('')}</select></div>` : '';
+      }
+      const sub = p === 'trafik' ? 'Zorunlu' : p === 'kasko' ? 'Fatura bedeli üzerinden' : `${moneyText(state.tariff.ferdi.teminat)} vefat / sakatlık`;
+      return `<div class="prod${on ? '' : ' off'}">
+        <input type="checkbox" id="pr-${p}" data-prod="${p}"${on ? ' checked' : ''}>
+        <label for="pr-${p}" style="margin:0;cursor:pointer"><span class="name">${esc(prodName(p))}</span><br><span class="who2">${esc(sub)}</span></label>
+        ${price || '<div></div>'}
+        ${need ? `<div class="need">${esc(need)}</div>` : ''}${alt}
+        ${p === 'ferdi' && on ? `<label class="check alt small"><input type="checkbox" id="ferdi2"${d.ferdiKisi === 2 ? ' checked' : ''}> Yolcu da dahil</label>` : ''}
+      </div>`;
+    }).join('');
+    box.innerHTML = `<h2>Teklif</h2>
+      <p class="basamak">Hasarsızlık basamağı <b>${q.basamak.basamak}</b> · ${esc(q.basamak.source)}</p>
+      ${rows}
+      <div class="paybar">
+        <div class="total"><span>Toplam<br><span class="small muted">BSMV dahil, 1 yıllık</span></span><b>${esc(moneyText(total))}</b></div>
+        <label class="check"><input type="checkbox" id="paid"${d.paid ? ' checked' : ''}> Ödeme alındı</label>
+        <button class="big" id="issue" type="button">Poliçeyi kes</button>
+        <div class="small" id="issue-err" style="color:var(--red);margin-top:6px"></div>
+      </div>`;
+    box.querySelectorAll('[data-prod]').forEach(c => {
+      c.onchange = () => {
+        draft.products = P.PRODUCT_ORDER.filter(p => p === c.dataset.prod ? c.checked : draft.products.includes(p));
+        renderOffer();
+      };
+    });
+    box.querySelectorAll('[data-alt]').forEach(sel => { sel.onchange = () => { draft.selection[sel.dataset.alt] = sel.value; renderOffer(); }; });
+    const f2 = document.getElementById('ferdi2');
+    if (f2) f2.onchange = () => { draft.ferdiKisi = f2.checked ? 2 : 1; renderOffer(); };
+    document.getElementById('paid').onchange = e => { draft.paid = e.target.checked; };
+    document.getElementById('issue').onclick = issue;
+  }
+
+  function showErrors(fields) {
+    view.querySelectorAll('.f.bad').forEach(f => { f.classList.remove('bad'); f.querySelector('.err').textContent = ''; });
+    let first = null;
+    Object.keys(fields).forEach(k => {
+      const f = view.querySelector(`.f[data-f="${k}"]`);
+      if (!f) return;
+      f.classList.add('bad');
+      f.querySelector('.err').textContent = fields[k];
+      first = first || f;
+    });
+    if (first) { first.scrollIntoView({ block: 'center' }); const i = first.querySelector('input'); if (i) i.focus({ preventScroll: true }); }
+    return first;
+  }
+
+  function issue() {
+    const d = draft, errBox = document.getElementById('issue-err');
+    errBox.textContent = '';
+    try {
+      const sl = S.issueSale(state, {
+        insured: d.data.insured, vehicle: d.data.vehicle, products: d.products, ferdiKisi: d.ferdiKisi,
+        selection: d.selection, paid: d.paid, doc: d.doc
+      }, me, today(), nowIso());
+      persist();
+      d.stage = 'done'; d.saleId = sl.id;
+      window.scrollTo(0, 0);
+      render();
+    } catch (e) {
+      if (e.fields) {
+        errBox.textContent = e.fields.products || `${Object.keys(e.fields).length} alanı düzeltin`;
+        showErrors(e.fields);
+      } else { errBox.textContent = e.message; toast(e.message, true); }
+    }
+  }
+
+  function viewDone() {
+    const sl = S.sale(state, draft.saleId);
+    const pols = S.salePolicies(state, sl);
+    return {
+      html: `
+      <div class="done"><h1>Poliçeler kesildi</h1><p style="margin-top:6px">${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · ${esc(sl.vehicle.plateCode)} il kodu</p>
+        <div class="items" style="margin-top:14px">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${esc(p.no)}</div></div><div class="act"><b class="money">${esc(moneyText(p.gross))}</b></div></div>`).join('')}</div>
+        <div class="row" style="margin-top:16px"><a class="btn" href="#belge-${esc(sl.id)}">Poliçeleri yazdır</a><button class="ghost" id="again">Yeni poliçe</button></div>
+      </div>
+      <div class="note"><b>Ruhsat gelince:</b> Poliçelerim'den bu dosyayı açıp plakayı girin; şasi no, motor no ve ad-soyadı ruhsatla karşılaştırın. Farklılık varsa acente düzeltir.</div>`,
+      bind() { document.getElementById('again').onclick = () => { draft = null; render(); }; }
+    };
+  }
+
+  /* =========================================================
+     Poliçelerim / Dosyalar
+     ========================================================= */
+  let listTab = 'bekleyen', listQ = '', listDealer = '';
+
+  function saleItem(sl) {
+    const waitDays = S.daysWaiting(sl, today());
+    const late = sl.status === 'plaka_bekliyor' && waitDays > S.PLATE_LATE_DAYS;
+    return `<div class="item" data-go="dosya-${esc(sl.id)}" style="cursor:pointer">
+      <div><b><a href="#dosya-${esc(sl.id)}" style="color:inherit;text-decoration:none">${esc(sl.insured.name)}</a></b>
+        <div class="sub">${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · <span class="nowrap">${esc(plateText(sl.vehicle))}</span></div>
+        <div class="sub">${esc(dateTr(localDay(sl.createdAt)))}${isAgency() ? ' · ' + esc(dealerOf(sl.dealerId).name) : ''} · ${money(S.saleTotal(state, sl))}</div></div>
+      <div class="act">${late ? chip('late', `${waitDays} gündür plaka yok`) : chip(sl.status)}
+        ${sl.status === 'plaka_bekliyor' ? `<button class="sm" data-plate="${esc(sl.id)}">Ruhsat geldi</button>` : ''}</div>
+    </div>`;
+  }
+
+  function bindItems() {
+    view.querySelectorAll('[data-go]').forEach(el => { el.onclick = e => { if (e.target.closest('button')) return; go(el.dataset.go); }; });
+    view.querySelectorAll('[data-plate]').forEach(b => { b.onclick = () => go('ruhsat-' + b.dataset.plate); });
+  }
+
+  function viewSales() {
+    const all = S.visibleSales(state, meUser());
+    const needle = listQ.trim().toLocaleLowerCase('tr');
+    const tabs = [['bekleyen', 'Plaka bekleyen', x => x.status === 'plaka_bekliyor' || x.status === 'duzeltme'], ['tamam', 'Tamamlanan', x => x.status === 'tamam'], ['tumu', 'Tümü', () => true]];
+    const tabFn = (tabs.find(t => t[0] === listTab) || tabs[2])[2];
+    const list = all.filter(x => tabFn(x) && (!listDealer || x.dealerId === listDealer)
+      && (!needle || [x.no, x.insured.name, x.insured.idNo, x.vehicle.vin, x.vehicle.plate, x.vehicle.brand + ' ' + x.vehicle.model].join(' ').toLocaleLowerCase('tr').includes(needle)));
+    const html = `
+      <div class="head"><div><h1>${isAgency() ? 'Dosyalar' : 'Poliçelerim'}</h1></div>${isAgency() ? '' : '<a class="btn" href="#yeni">Yeni poliçe</a>'}</div>
+      <div class="tabs" role="group">${tabs.map(t => `<button data-tab="${t[0]}" aria-pressed="${listTab === t[0]}">${esc(t[1])} (${all.filter(t[2]).length})</button>`).join('')}</div>
+      <div class="row" style="margin-bottom:14px"><input id="q" style="flex:2 1 220px" placeholder="Ara: isim, şasi, plaka" value="${esc(listQ)}" aria-label="Ara">
+        ${isAgency() ? `<select id="qd" style="flex:1 1 180px" aria-label="Bayi"><option value="">Tüm bayiler</option>${state.dealers.map(d => `<option value="${esc(d.id)}"${listDealer === d.id ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select>` : ''}</div>
+      <div class="items">${list.map(saleItem).join('') || '<div class="card empty">Kayıt yok.</div>'}</div>`;
+    return {
+      html, bind() {
+        bindItems();
+        view.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { listTab = b.dataset.tab; render(); }; });
+        const q = document.getElementById('q');
+        q.oninput = () => { listQ = q.value; render(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+        const qd = document.getElementById('qd');
+        if (qd) qd.onchange = () => { listDealer = qd.value; render(); };
+      }
+    };
+  }
+
+  /* ---------- Dosya detayı ---------- */
+  function corrDiff(c) {
+    return `<ul class="diff" style="margin:8px 0;padding-left:18px">${c.changes.map(x => `<li>${esc(x.label)}: <s>${esc(x.old)}</s> → <ins>${esc(x.value)}</ins></li>`).join('')}<li>Plaka: <ins>${esc(c.plate)}</ins></li></ul>`;
+  }
+
+  function viewSale(id) {
+    const sl = S.sale(state, id), u = meUser();
+    if (!sl || !(u.role === 'acente' || u.dealerId === sl.dealerId)) return notFound();
+    const agency = u.role === 'acente';
+    const pols = S.salePolicies(state, sl);
+    const v = sl.vehicle, ins = sl.insured;
+    const html = `
+      <div class="head"><div><h1>${esc(ins.name)}</h1><p>${esc(sl.no)} · ${esc(dealerOf(sl.dealerId).name)} · ${esc(dateTr(localDay(sl.createdAt)))}</p></div>${chip(sl.status)}</div>
+      ${sl.note ? `<div class="note warn" style="margin-bottom:16px"><b>Acente düzeltmeyi geri çevirdi:</b> ${esc(sl.note)}</div>` : ''}
+      ${sl.status === 'plaka_bekliyor' ? `<a class="btn big" href="#ruhsat-${esc(sl.id)}" style="margin-bottom:16px">Ruhsat geldi, plakayı gir</a>` : ''}
+      ${sl.status === 'duzeltme' ? `<div class="card" style="border-color:var(--red)"><h2>Düzeltme acentede</h2><p class="small muted">${esc(sl.correction.requestedBy)} ruhsatta farklılık bildirdi:</p>${corrDiff(sl.correction)}
+        ${agency ? '<div class="row"><button id="c-ok">Onayla, zeyilname kes</button><button class="ghost" id="c-no">Geri çevir</button></div>' : '<p class="small">Acente onaylayınca zeyilname kesilir.</p>'}</div>` : ''}
+      <div class="card"><h2>Motosiklet</h2><dl class="dl">
+        <dt>Plaka</dt><dd><b>${esc(plateText(v))}</b></dd><dt>Araç</dt><dd>${esc(v.brand)} ${esc(v.model)} (${esc(v.year)}) · ${esc(v.cc)} cc</dd>
+        <dt>Şasi no</dt><dd>${esc(v.vin)}</dd><dt>Motor no</dt><dd>${esc(v.engineNo)}</dd>
+        <dt>Kullanım</dt><dd>${esc(P.USAGE[v.usage])}</dd>${v.value ? `<dt>Fatura bedeli</dt><dd>${money(v.value)}</dd>` : ''}</dl></div>
+      <div class="card"><h2>Sigortalı</h2><dl class="dl">
+        <dt>${ins.type === 'kurumsal' ? 'Vergi no' : 'T.C. kimlik'}</dt><dd>${esc(ins.idNo)}</dd><dt>${ins.type === 'kurumsal' ? 'Unvan' : 'Ad soyad'}</dt><dd>${esc(ins.name)}</dd>
+        <dt>Telefon</dt><dd class="nowrap">${esc(phoneTr(ins.phone))}</dd><dt>Basamak</dt><dd>${esc(sl.basamak)} · ${esc(sl.basamakSource)}</dd></dl></div>
+      <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Poliçeler</h2><span class="spacer"></span><a class="btn ghost sm" href="#belge-${esc(sl.id)}">Yazdır</a></div>
+        <div class="items">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${esc(p.no)}</div>
+          <div class="sub">${esc(dateTr(p.start))} – ${esc(dateTr(p.end))}${p.cancel ? ` · iptal ${esc(dateTr(p.cancel.date))}, iade ${esc(moneyText(p.cancel.refund))}` : ''}</div></div>
+          <div class="act"><b class="money">${esc(moneyText(p.gross))}</b>${chip(p.status)}${agency && p.status === 'aktif' ? `<button class="ghost sm" data-cancel="${esc(p.id)}">İptal</button>` : ''}</div></div>`).join('')}</div></div>
+      ${sl.endorsements.length ? `<div class="card"><h2>Zeyilnameler</h2>${sl.endorsements.map(z => `<p><b>${z.no}. ${esc(z.type)}</b> <span class="small muted">${esc(dateTr(localDay(z.at)))} · ${esc(z.by)} · tüm poliçelere işlendi</span></p><ul class="diff" style="margin:6px 0 12px;padding-left:18px">${z.changes.map(c => `<li>${esc(c.label)}: <s>${esc(c.old)}</s> → <ins>${esc(c.value)}</ins></li>`).join('')}</ul>`).join('')}</div>` : ''}
+      ${sl.doc ? `<div class="card"><h2>Fatura</h2><p class="small">${esc(sl.doc.name)}${sl.doc.kind ? ' · ' + esc(sl.doc.kind) : ''}</p>${sl.doc.thumb ? `<details><summary class="small" style="cursor:pointer">Göster</summary><img class="photo" style="margin-top:8px" src="${esc(sl.doc.thumb)}" alt="Fatura"></details>` : ''}</div>` : ''}`;
+    return {
+      html, bind() {
+        const ok = document.getElementById('c-ok'), no = document.getElementById('c-no');
+        if (ok) ok.onclick = () => act(() => S.resolveCorrection(state, sl.id, me, true, '', nowIso()), 'Zeyilname kesildi');
+        if (no) no.onclick = async () => {
+          const f = await ask({ title: 'Düzeltme geri çevrilsin mi?', body: '<label for="rj">Plasiyere not</label><textarea id="rj" name="rj" rows="3" placeholder="Ör. ruhsat fotoğrafını gönderin"></textarea>', ok: 'Geri çevir', danger: true, validate: f => f.rj.value.trim() ? '' : 'Not yazın' });
+          if (f) act(() => S.resolveCorrection(state, sl.id, me, false, f.rj.value, nowIso()), 'Geri çevrildi');
+        };
+        view.querySelectorAll('[data-cancel]').forEach(b => { b.onclick = () => cancelDialog(S.policy(state, b.dataset.cancel)); });
+      }
+    };
+  }
+
+  async function cancelDialog(p) {
+    const t = today() < p.start ? p.start : today();
+    const f = await ask({
+      title: `${prodName(p.product)} poliçesi iptal edilsin mi?`,
+      body: `<p class="small muted" style="margin-bottom:10px">${esc(p.no)} · ${esc(p.insurerName)}</p>
+        <label for="cd">İptal tarihi</label><input type="date" id="cd" name="cd" value="${esc(t)}" min="${esc(p.start)}" max="${esc(p.end)}">
+        <label for="cr" style="margin-top:10px">Gerekçe</label><select id="cr" name="cr">${CANCEL_REASONS.map(r => `<option>${esc(r)}</option>`).join('')}</select>
+        <p id="cref" style="margin-top:12px"></p>`,
+      ok: 'İptal et', danger: true,
+      bind: form => {
+        const upd = () => { const r = P.cancelRefund(p, form.cd.value || t); form.querySelector('#cref').innerHTML = `Gün esaslı iade: <b>${money(r.refund)}</b> (${r.usedDays} gün kullanıldı)`; };
+        form.cd.oninput = upd; upd();
+      },
+      validate: f => f.cd.value ? '' : 'Tarih seçin'
+    });
+    if (f) act(() => S.cancelPolicy(state, p.id, me, f.cd.value, f.cr.value, nowIso()), 'Poliçe iptal edildi');
+  }
+
+  function act(fn, msg) {
+    try { fn(); persist(); toast(msg); render(); } catch (e) { toast(e.message, true); }
+  }
+
+  /* ---------- Ruhsat kontrolü ---------- */
+  let rForm = null;
+
+  function viewRuhsat(id) {
+    const sl = S.sale(state, id), u = meUser();
+    if (!sl || !(u.role === 'acente' || u.dealerId === sl.dealerId)) return notFound();
+    if (sl.status !== 'plaka_bekliyor') return `<div class="card empty"><p>Bu dosyada plaka beklenmiyor.</p><a class="btn ghost" href="#dosya-${esc(sl.id)}">Dosyayı aç</a></div>`;
+    if (!rForm || rForm.id !== id) rForm = { id, plate: '', items: {} };
+    const html = `
+      <div class="head"><div><h1>Ruhsat kontrolü</h1><p>${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)}</p></div></div>
+      <div class="card"><div class="f" data-f="plate"><label for="plate">Ruhsattaki plaka</label>
+        <input id="plate" value="${esc(rForm.plate)}" placeholder="${esc(sl.vehicle.plateCode)} ABC 123" autocomplete="off" style="text-transform:uppercase;font-size:22px;font-weight:600"><div class="err"></div></div></div>
+      <div class="card"><h2>Poliçedeki bilgiler ruhsatla aynı mı?</h2>
+        ${S.CHECK_FIELDS.map(fd => {
+          const it = rForm.items[fd.key] || {};
+          return `<div class="cmp"><div class="small muted">${esc(fd.label)}</div><div class="val">${esc(S.getPath(sl, fd.path))}</div>
+            <div class="seg"><button type="button" data-k="${fd.key}" data-v="1" aria-pressed="${it.same === true}">Aynı</button><button type="button" class="no" data-k="${fd.key}" data-v="0" aria-pressed="${it.same === false}">Farklı</button></div>
+            ${it.same === false ? `<input style="margin-top:10px" data-fix="${fd.key}" value="${esc(it.value || '')}" placeholder="Ruhsattaki doğru ${esc(fd.label.toLocaleLowerCase('tr'))}" autocomplete="off" aria-label="Ruhsattaki ${esc(fd.label)}">` : ''}</div>`;
+        }).join('')}
+      </div>
+      <button class="big" id="save">Kaydet</button>
+      <p class="small muted" style="margin-top:10px">Hepsi aynıysa plaka hemen poliçelere işlenir. Farklılık varsa düzeltme acenteye gider.</p>`;
+    return {
+      html, bind() {
+        const pl = document.getElementById('plate');
+        pl.oninput = () => { rForm.plate = pl.value; };
+        view.querySelectorAll('[data-k]').forEach(b => {
+          b.onclick = () => {
+            const k = b.dataset.k, prev = rForm.items[k] || {};
+            rForm.items[k] = { same: b.dataset.v === '1', value: prev.value || '' };
+            const y = window.scrollY;
+            render();
+            window.scrollTo(0, y);
+            const fix = view.querySelector(`[data-fix="${k}"]`);
+            if (fix) fix.focus({ preventScroll: true });
+          };
+        });
+        view.querySelectorAll('[data-fix]').forEach(inp => { inp.oninput = () => { rForm.items[inp.dataset.fix].value = inp.value; }; });
+        document.getElementById('save').onclick = () => {
+          try {
+            const r = S.registerPlate(state, sl.id, me, { plate: rForm.plate, items: rForm.items }, nowIso());
+            persist();
+            rForm = null;
+            toast(r.done ? 'Plaka poliçelere işlendi' : 'Düzeltme acenteye gönderildi');
+            go('dosya-' + sl.id);
+          } catch (e) {
+            if (/Plaka/.test(e.message)) showErrors({ plate: e.message });
+            toast(e.message, true);
+          }
+        };
+      }
+    };
+  }
+
+  /* ---------- Belgeler (yazdırma) ---------- */
+  function viewDocs(id) {
+    const sl = S.sale(state, id), u = meUser();
+    if (!sl || !(u.role === 'acente' || u.dealerId === sl.dealerId)) return notFound();
+    const v = sl.vehicle, ins = sl.insured;
+    const cover = p => ({
+      trafik: `Karayolları Trafik Kanunu kapsamında zorunlu mali sorumluluk. Hasarsızlık basamağı ${sl.basamak}. Limitler düzenleme tarihindeki asgari tutarlardır (demo belgede gösterilmez).`,
+      kasko: `Fatura bedeli ${moneyText(v.value)} üzerinden çarpma, çalınma, yanma ve doğal afet teminatları.`,
+      ferdi: `Vefat ve sürekli sakatlık, kişi başı ${moneyText(state.tariff.ferdi.teminat)}; ${sl.ferdiKisi === 2 ? 'sürücü ve bir yolcu' : 'sürücü'}.`
+    }[p.product]);
+    const docs = S.salePolicies(state, sl).map(p => `
+      <article class="doc"><div class="doc-top"><div><h1>${esc(prodName(p.product))} poliçesi</h1><div>${esc(p.no)} · ${esc(p.insurerName)}</div></div>
+        <div style="text-align:right;font-size:13px"><b>Moto Sigorta Demo Acentesi</b><br>Örnek belge, geçerli değildir</div></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:14px 24px">
+          <div><h3>Sigortalı</h3><dl class="dl"><dt>${ins.type === 'kurumsal' ? 'Unvan' : 'Ad soyad'}</dt><dd>${esc(ins.name)}</dd><dt>${ins.type === 'kurumsal' ? 'Vergi no' : 'T.C. kimlik'}</dt><dd>${esc(maskId(ins.idNo))}</dd><dt>Telefon</dt><dd>${esc(phoneTr(ins.phone))}</dd></dl></div>
+          <div><h3>Motosiklet</h3><dl class="dl"><dt>Plaka</dt><dd>${esc(plateText(v))}</dd><dt>Araç</dt><dd>${esc(v.brand)} ${esc(v.model)} (${esc(v.year)})</dd><dt>Şasi no</dt><dd>${esc(v.vin)}</dd><dt>Motor no</dt><dd>${esc(v.engineNo)}</dd><dt>Kullanım</dt><dd>${esc(P.USAGE[v.usage])}</dd></dl></div>
+        </div>
+        <h3 style="margin-top:16px">Teminat</h3><p>${esc(cover(p))}</p>
+        <dl class="dl" style="margin-top:12px"><dt>Süre</dt><dd>${esc(dateTr(p.start))} 12:00 – ${esc(dateTr(p.end))} 12:00</dd><dt>Net prim</dt><dd>${money(p.net)}</dd><dt>BSMV</dt><dd>${money(p.tax)}</dd><dt>Ödenecek</dt><dd><b>${money(p.gross)}</b></dd>
+          ${p.status === 'iptal' ? `<dt>Durum</dt><dd><b>İPTAL</b> ${esc(dateTr(p.cancel.date))}</dd>` : ''}${sl.endorsements.length ? `<dt>Zeyilname</dt><dd>${sl.endorsements.length} adet işlendi</dd>` : ''}</dl>
+        <div class="foot">Bu belge yazılım tanıtımı için üretilmiştir; gerçek bir sigorta şirketince düzenlenmemiştir, teminat sağlamaz. Ruhsat geldiğinde şasi, motor no, ad-soyad ve plakayı poliçeyle karşılaştırın.</div></article>`).join('');
+    return {
+      html: `<div class="row noprint" style="margin-bottom:14px"><a class="btn ghost" href="#dosya-${esc(sl.id)}">Dosyaya dön</a><span class="spacer"></span><button id="print">Yazdır / PDF</button></div>${docs}
+        <p class="small muted noprint" style="text-align:center">Önizleme penceresinde yazdırma kapalı olabilir; program tarayıcıda açıldığında çalışır.</p>`,
+      bind() { document.getElementById('print').onclick = () => { try { window.print(); } catch (e) { /* kapalı */ } }; }
+    };
+  }
+
+  /* =========================================================
+     ACENTE
+     ========================================================= */
+  function viewWork() {
+    const t = today(), all = state.sales;
+    const corr = all.filter(x => x.status === 'duzeltme');
+    const late = all.filter(x => x.status === 'plaka_bekliyor' && S.daysWaiting(x, t) > S.PLATE_LATE_DAYS);
+    const waiting = all.filter(x => x.status === 'plaka_bekliyor').length;
+    const monthPols = state.policies.filter(p => localDay(p.issuedAt).slice(0, 7) === t.slice(0, 7));
+    const html = `
+      <div class="head"><div><h1>İşler</h1><p>Bu ay ${monthPols.length} poliçe kesildi · ${waiting} dosyada plaka bekleniyor</p></div></div>
+      <h2 style="margin-bottom:10px">Düzeltme bekleyen (${corr.length})</h2>
+      ${corr.length ? corr.map(sl => `<div class="card"><div class="row"><b style="font-size:17px">${esc(sl.insured.name)}</b><span class="muted small">${esc(dealerOf(sl.dealerId).name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)}</span></div>
+        ${corrDiff(sl.correction)}
+        <div class="row"><button data-ok="${esc(sl.id)}">Onayla, zeyilname kes</button><a class="btn ghost" href="#dosya-${esc(sl.id)}">Dosyayı aç</a></div></div>`).join('') : '<div class="card empty">Bekleyen düzeltme yok.</div>'}
+      <h2 style="margin:22px 0 10px">Plakası ${S.PLATE_LATE_DAYS} günü geçenler (${late.length})</h2>
+      <div class="items">${late.map(saleItem).join('') || '<div class="card empty">Geciken yok.</div>'}</div>
+      <h2 style="margin:22px 0 10px">Son kesilenler</h2>
+      <div class="items">${all.slice(0, 5).map(saleItem).join('')}</div>`;
+    return {
+      html, bind() {
+        bindItems();
+        view.querySelectorAll('[data-ok]').forEach(b => { b.onclick = () => act(() => S.resolveCorrection(state, b.dataset.ok, me, true, '', nowIso()), 'Zeyilname kesildi'); });
+      }
+    };
+  }
+
+  let repMonth = null;
+  function viewReport() {
+    const t = today();
+    if (!repMonth) repMonth = t.slice(0, 7);
+    const from = repMonth + '-01', to = P.addDays(P.addDays(from, 32).slice(0, 8) + '01', -1);
+    const rows = S.report(state, meUser(), from, to);
+    const sum = k => P.round2(rows.reduce((a, r) => a + r[k], 0));
+    const cols = [['sales', 'Dosya'], ['policies', 'Poliçe'], ['cancelled', 'İptal'], ['waitingPlate', 'Plaka bekleyen']];
+    const html = `
+      <div class="head"><div><h1>Rapor</h1><p>Düzenleme tarihine göre; iptallerin iadesi düşülmüştür. Plaka bekleyen sayısı bugünkü durumdur.</p></div>
+        <div class="row"><input type="month" id="rm" value="${esc(repMonth)}" aria-label="Ay" style="width:auto"><button class="ghost" id="csv">CSV kopyala</button></div></div>
+      <div class="scroll"><table><thead><tr><th>Bayi</th>${cols.map(c => `<th class="num">${c[1]}</th>`).join('')}<th class="num">Brüt prim</th><th class="num">Acente kom.</th><th class="num">Bayi payı</th></tr></thead><tbody>
+        ${rows.map(r => `<tr><td>${esc(r.dealerName)}</td>${cols.map(c => `<td class="num">${r[c[0]]}</td>`).join('')}<td class="num">${money(r.gross)}</td><td class="num">${money(r.commission)}</td><td class="num">${money(r.dealerCommission)}</td></tr>`).join('')}
+        <tr><td><b>Toplam</b></td>${cols.map(c => `<td class="num"><b>${sum(c[0])}</b></td>`).join('')}<td class="num"><b>${money(sum('gross'))}</b></td><td class="num"><b>${money(sum('commission'))}</b></td><td class="num"><b>${money(sum('dealerCommission'))}</b></td></tr>
+      </tbody></table></div>`;
+    return {
+      html, bind() {
+        document.getElementById('rm').onchange = e => { if (e.target.value) { repMonth = e.target.value; render(); } };
+        document.getElementById('csv').onclick = async () => {
+          const n = x => String(x).replace('.', ',');
+          const lines = [['Bayi', ...cols.map(c => c[1]), 'Brüt prim', 'Acente komisyonu', 'Bayi payı'].join(';')]
+            .concat(rows.map(r => [r.dealerName, ...cols.map(c => r[c[0]]), n(r.gross), n(r.commission), n(r.dealerCommission)].join(';')));
+          try { await navigator.clipboard.writeText(lines.join('\r\n')); toast('Kopyalandı; Excel\'e yapıştırabilirsiniz'); } catch (e) { toast('Pano erişimi kapalı', true); }
+        };
+      }
+    };
+  }
+
+  function viewSettings() {
+    const ins = state.tariff.insurers;
+    const html = `
+      <div class="head"><div><h1>Ayarlar</h1></div></div>
+      <div class="card"><h2>Sigorta şirketleri</h2><p class="small muted" style="margin:-6px 0 10px">Fiyat katsayısı örnek tarifeyle çarpılır (1 = tarife fiyatı). Komisyon yüzde olarak.</p>
+        <div class="scroll"><table><thead><tr><th>Şirket</th><th>Aktif</th><th>Trafik kat.</th><th>Kasko kat.</th><th>Ferdi kat.</th><th>Trafik %</th><th>Kasko %</th><th>Ferdi %</th><th></th></tr></thead><tbody>
+        ${ins.map(i => `<tr data-ins="${esc(i.id)}"><td class="nowrap">${esc(i.name)}</td><td><input type="checkbox" data-a${i.active ? ' checked' : ''} aria-label="Aktif"></td>
+          ${P.PRODUCT_ORDER.map(p => `<td><input data-m="${p}" value="${esc(i.mult[p])}" inputmode="decimal" style="width:5.5em" aria-label="${esc(prodName(p))} katsayı"></td>`).join('')}
+          ${P.PRODUCT_ORDER.map(p => `<td><input data-c="${p}" value="${esc(i.commission[p])}" inputmode="decimal" style="width:4.5em" aria-label="${esc(prodName(p))} komisyon"></td>`).join('')}
+          <td><button class="ghost sm" data-save-ins>Kaydet</button></td></tr>`).join('')}</tbody></table></div></div>
+      <div class="card"><h2>Bayiler</h2><p class="small muted" style="margin:-6px 0 10px">İl kodu yeni poliçelerde plaka yerine yazılır. Vergi no, faturada satıcının alıcıyla karışmaması için kullanılır.</p>
+        <div class="scroll"><table><thead><tr><th>Bayi</th><th>İl kodu</th><th>Vergi no</th><th>Bayi payı %</th><th>Aktif</th><th></th></tr></thead><tbody>
+        ${state.dealers.concat([{ id: '', name: '', plateCode: '', vkn: '', share: 40, active: true }]).map(d => `<tr data-dl="${esc(d.id)}">
+          <td><input data-n value="${esc(d.name)}" placeholder="${d.id ? '' : 'Yeni bayi adı'}" aria-label="Bayi adı" style="min-width:12em"></td>
+          <td><input data-p value="${esc(d.plateCode)}" inputmode="numeric" maxlength="2" style="width:4em" aria-label="İl kodu"></td>
+          <td><input data-v value="${esc(d.vkn)}" inputmode="numeric" maxlength="10" style="width:9em" aria-label="Vergi no"></td>
+          <td><input data-s value="${esc(d.share)}" inputmode="numeric" style="width:4.5em" aria-label="Bayi payı"></td>
+          <td><input type="checkbox" data-a${d.active ? ' checked' : ''} aria-label="Aktif"></td>
+          <td><button class="ghost sm" data-save-dl>${d.id ? 'Kaydet' : 'Ekle'}</button></td></tr>`).join('')}</tbody></table></div></div>
+      <div class="row"><span class="spacer"></span><button class="ghost" id="reset">Demo verisini sıfırla</button></div>`;
+    return {
+      html, bind() {
+        view.querySelectorAll('[data-save-ins]').forEach(b => {
+          b.onclick = () => {
+            const tr = b.closest('tr'), o = { id: tr.dataset.ins, active: tr.querySelector('[data-a]').checked, mult: {}, commission: {} };
+            P.PRODUCT_ORDER.forEach(p => { o.mult[p] = tr.querySelector(`[data-m="${p}"]`).value.replace(',', '.'); o.commission[p] = tr.querySelector(`[data-c="${p}"]`).value.replace(',', '.'); });
+            act(() => S.updateInsurer(state, me, o, nowIso()), 'Kaydedildi');
+          };
+        });
+        view.querySelectorAll('[data-save-dl]').forEach(b => {
+          b.onclick = () => {
+            const tr = b.closest('tr'), g = s => tr.querySelector(s);
+            act(() => S.updateDealer(state, me, { id: tr.dataset.dl, name: g('[data-n]').value, plateCode: g('[data-p]').value, vkn: g('[data-v]').value.trim(), share: g('[data-s]').value, active: g('[data-a]').checked }, nowIso()), tr.dataset.dl ? 'Kaydedildi' : 'Bayi eklendi');
+          };
+        });
         document.getElementById('reset').onclick = async () => {
-          const ok = await ask({ title: 'Demo verisi sıfırlansın mı?', body: '<p>Tüm teklif, poliçe, tarife ve bayi değişiklikleri silinir; örnek kayıtlar yeniden yüklenir.</p>', ok: 'Sıfırla', danger: true });
-          if (!ok) return;
+          if (!await ask({ title: 'Demo verisi sıfırlansın mı?', body: '<p>Tüm dosyalar ve ayarlar silinir, örnek kayıtlar yeniden yüklenir.</p>', ok: 'Sıfırla', danger: true })) return;
           try { S.reset(); } catch (e) { /* depolama yok */ }
           state = seed(); draft = null; persist(); toast('Demo verisi sıfırlandı'); render();
         };
@@ -266,616 +747,17 @@
     };
   }
 
-  function bindRowLinks() {
-    view.querySelectorAll('tr[data-go]').forEach(tr => {
-      tr.onclick = e => { if (e.target.closest('a,button,input,select')) return; go(tr.dataset.go); };
-    });
-  }
-
-  /* ---------- Yeni teklif ---------- */
-  function field(path, label, input, cls) {
-    return `<div class="field${cls ? ' ' + cls : ''}" data-f="${path}"><label for="f-${path}">${label}</label>${input}<div class="err" aria-live="polite"></div></div>`;
-  }
-  const txt = (path, extra) => `<input id="f-${path}" data-k="${path}" value="${esc(getPath(draft, path))}" ${extra || ''}>`;
-
-  function viewNewQuote() {
-    if (!draft) draft = blankDraft();
-    const d = draft, agency = isAgency(), yearNow = new Date().getFullYear();
-    const has = p => d.products.includes(p);
-    const html = `
-      <div class="head"><div><h1>Yeni teklif</h1><p>Bilgiler girildikçe ${state.tariff.insurers.filter(i => i.active).length} şirketin fiyatı yan tarafta hesaplanır.</p></div>
-        <div class="row"><button class="ghost" id="fill">Örnek müşteriyle doldur</button><button class="ghost" id="clear">Formu temizle</button></div></div>
-      <div class="quote-layout">
-        <form id="qform" novalidate>
-          ${agency ? `<div class="panel">${field('dealerId', 'Bayi', `<select id="f-dealerId" data-k="dealerId"><option value="">Seçin</option>${state.dealers.filter(x => x.active).map(x => `<option value="${esc(x.id)}"${d.dealerId === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)}</div>` : ''}
-          <fieldset class="panel"><legend>Sigortalı</legend>
-            ${field('customer.name', 'Ad soyad', txt('customer.name', 'autocomplete="off"'))}
-            <div class="f2">
-              ${field('customer.tckn', 'T.C. kimlik no', txt('customer.tckn', 'inputmode="numeric" maxlength="11" autocomplete="off"'))}
-              ${field('customer.birthDate', 'Doğum tarihi', txt('customer.birthDate', 'type="date"'))}
-              ${field('customer.phone', 'Cep telefonu', txt('customer.phone', 'inputmode="tel" placeholder="05XX XXX XX XX"'))}
-              ${field('customer.city', 'İl', `<select id="f-customer.city" data-k="customer.city"><option value="">Seçin</option>${CITIES.map(c => `<option${d.customer.city === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>`)}
-            </div>
-          </fieldset>
-          <fieldset class="panel"><legend>Motosiklet</legend>
-            <div class="f2">
-              ${field('vehicle.brand', 'Marka', txt('vehicle.brand', 'list="brands" autocomplete="off"'))}
-              ${field('vehicle.model', 'Model', txt('vehicle.model', 'autocomplete="off"'))}
-            </div>
-            <datalist id="brands">${BRANDS.map(b => `<option value="${esc(b)}">`).join('')}</datalist>
-            <div class="f3">
-              ${field('vehicle.year', 'Model yılı', txt('vehicle.year', `type="number" min="1980" max="${yearNow + 1}"`))}
-              ${field('vehicle.cc', 'Silindir (cc)', txt('vehicle.cc', 'type="number" min="1" max="3000" placeholder="125"'))}
-              ${field('vehicle.value', 'Araç bedeli (TL)', txt('vehicle.value', 'type="number" min="0" step="1000"'))}
-            </div>
-            <label class="check"><input type="checkbox" id="f-vehicle.newRegistration" data-k="vehicle.newRegistration"${d.vehicle.newRegistration ? ' checked' : ''}> Sıfır araç, plaka henüz yok (yeni tescil)</label>
-            <div class="f2">
-              ${field('vehicle.plate', 'Plaka', txt('vehicle.plate', `placeholder="34 ABC 123" autocomplete="off"${d.vehicle.newRegistration ? ' disabled' : ''}`))}
-              ${field('vehicle.vin', 'Şasi no', txt('vehicle.vin', 'maxlength="17" autocomplete="off" style="text-transform:uppercase"'))}
-            </div>
-            <p class="small muted" style="margin:0">Elektrikli modellerde ruhsattaki eşdeğer silindir sınıfını girin.</p>
-          </fieldset>
-          <fieldset class="panel"><legend>Ürünler ve başlangıç</legend>
-            <div class="field" data-f="products"><div class="err"></div></div>
-            <label class="check"><input type="checkbox" data-prod="trafik"${has('trafik') ? ' checked' : ''}> ${esc(prodName('trafik'))}</label>
-            <div class="f2" style="padding-left:30px">${field('options.trafik.basamak', 'Hasarsızlık basamağı', `<select id="f-options.trafik.basamak" data-k="options.trafik.basamak">${Object.keys(state.tariff.trafik.basamak).map(b => `<option value="${b}"${String(d.options.trafik.basamak) === b ? ' selected' : ''}>${b}${b === '4' ? ' (ilk kez)' : ''}</option>`).join('')}</select>`)}</div>
-            <label class="check"><input type="checkbox" data-prod="kasko"${has('kasko') ? ' checked' : ''}> ${esc(prodName('kasko'))}</label>
-            <div style="padding-left:30px"><label class="check"><input type="checkbox" id="f-options.kasko.muafiyet" data-k="options.kasko.muafiyet"${d.options.kasko.muafiyet ? ' checked' : ''}> %2 muafiyetli (daha düşük prim)</label></div>
-            <label class="check"><input type="checkbox" data-prod="ferdi"${has('ferdi') ? ' checked' : ''}> ${esc(prodName('ferdi'))}</label>
-            <div class="f2" style="padding-left:30px">
-              ${field('options.ferdi.teminat', 'Vefat / sürekli sakatlık teminatı', `<select id="f-options.ferdi.teminat" data-k="options.ferdi.teminat">${Object.keys(state.tariff.ferdi.perPerson).map(k => `<option value="${k}"${String(d.options.ferdi.teminat) === k ? ' selected' : ''}>${esc(moneyText(Number(k)))}</option>`).join('')}</select>`)}
-              ${field('options.ferdi.kisi', 'Kişi', `<select id="f-options.ferdi.kisi" data-k="options.ferdi.kisi"><option value="1"${String(d.options.ferdi.kisi) === '1' ? ' selected' : ''}>Sürücü</option><option value="2"${String(d.options.ferdi.kisi) === '2' ? ' selected' : ''}>Sürücü + yolcu</option></select>`)}
-            </div>
-            ${field('startDate', 'Poliçe başlangıç tarihi', txt('startDate', `type="date" min="${today()}"`))}
-          </fieldset>
-        </form>
-        <aside class="compare panel" id="compare" aria-live="polite"></aside>
-      </div>`;
-
-    return {
-      html, bind() {
-        const form = document.getElementById('qform');
-        form.addEventListener('input', onDraftInput);
-        form.addEventListener('change', onDraftInput);
-        form.addEventListener('submit', e => e.preventDefault());
-        document.getElementById('fill').onclick = () => { draft = sampleDraft(); render(); };
-        document.getElementById('clear').onclick = () => { draft = blankDraft(); render(); };
-        renderCompare();
-      }
-    };
-  }
-
-  function onDraftInput(e) {
-    const el = e.target;
-    if (el.dataset.prod) {
-      const p = el.dataset.prod;
-      draft.products = draft.products.filter(x => x !== p);
-      if (el.checked) draft.products.push(p);
-      draft.products.sort((a, b) => Object.keys(P.PRODUCTS).indexOf(a) - Object.keys(P.PRODUCTS).indexOf(b));
-      clearErr('products');
-    } else if (el.dataset.k) {
-      const k = el.dataset.k;
-      setPath(draft, k, el.type === 'checkbox' ? el.checked : el.value);
-      if (k === 'vehicle.newRegistration') {
-        const plate = document.getElementById('f-vehicle.plate');
-        plate.disabled = el.checked;
-        if (el.checked) { plate.value = ''; draft.vehicle.plate = ''; clearErr('vehicle.plate'); }
-      }
-      clearErr(k);
-    } else return;
-    renderCompare();
-  }
-
-  function clearErr(path) {
-    const f = view.querySelector(`.field[data-f="${CSS.escape(path)}"]`);
-    if (f) { f.classList.remove('bad'); f.querySelector('.err').textContent = ''; }
-  }
-
-  function showErrors(fields) {
-    view.querySelectorAll('.field.bad').forEach(f => { f.classList.remove('bad'); f.querySelector('.err').textContent = ''; });
-    let first = null;
-    Object.keys(fields).forEach(k => {
-      const f = view.querySelector(`.field[data-f="${CSS.escape(k)}"]`);
-      if (!f) return;
-      f.classList.add('bad');
-      f.querySelector('.err').textContent = fields[k];
-      if (!first) first = f;
-    });
-    if (first) { first.scrollIntoView({ block: 'center', behavior: 'smooth' }); const i = first.querySelector('input,select'); if (i) i.focus({ preventScroll: true }); }
-  }
-
-  /* Taslaktan ürün bazında canlı fiyat. Eksik bilgi varsa ürünün neye ihtiyaç duyduğunu söyler. */
-  function draftOffers() {
-    const d = draft, out = {};
-    const cc = Number(d.vehicle.cc);
-    d.products.forEach(p => {
-      const need = [];
-      if (!(cc > 0)) need.push('silindir hacmi');
-      if (p === 'kasko') {
-        if (!d.customer.birthDate) need.push('doğum tarihi');
-        if (!(Number(d.vehicle.year) > 1900)) need.push('model yılı');
-        if (!(Number(d.vehicle.value) > 0)) need.push('araç bedeli');
-      }
-      if (need.length) { out[p] = { need: 'Fiyat için ' + need.join(', ') + ' gerekli.' }; return; }
-      try {
-        const offers = P.calcOffers(state.tariff, {
-          customer: d.customer, startDate: d.startDate || today(),
-          vehicle: { cc, year: Number(d.vehicle.year), value: Number(d.vehicle.value) },
-          products: [p], options: d.options
-        });
-        if (offers.length === 1 && offers[0].error) out[p] = { need: offers[0].error };
-        else if (!offers.length) out[p] = { need: 'Aktif sigorta şirketi yok.' };
-        else {
-          if (!offers.some(o => o.insurerId === d.sel[p])) d.sel[p] = offers[0].insurerId;
-          out[p] = { offers };
-        }
-      } catch (e) { out[p] = { need: e.message }; }
-    });
-    return out;
-  }
-
-  function offerRows(list, product, selectedId, name, editable) {
-    const max = Math.max(...list.map(o => o.gross));
-    return list.map((o, i) => `
-      <label class="offer${o.insurerId === selectedId ? ' on' : ''}">
-        <input type="radio" name="${esc(name)}" value="${esc(o.insurerId)}" data-product="${esc(product)}"${o.insurerId === selectedId ? ' checked' : ''}${editable ? '' : ' disabled'}>
-        <span>${esc(o.insurerName)}${i === 0 && list.length > 1 ? '<br><span class="best">En uygun</span>' : ''}</span>
-        <span class="track"><span class="fill" style="display:block;width:${(o.gross / max * 100).toFixed(1)}%"></span></span>
-        <span class="p">${money(o.gross)}<small>net ${esc(moneyText(o.net))}</small></span>
-      </label>`).join('');
-  }
-
-  function renderCompare() {
-    const box = document.getElementById('compare');
-    if (!box) return;
-    const res = draftOffers();
-    let total = 0;
-    const blocks = draft.products.map(p => {
-      const r = res[p];
-      if (r.need) return `<div class="prod"><h3>${esc(prodName(p))}</h3><p class="muted small">${esc(r.need)}</p></div>`;
-      const sel = r.offers.find(o => o.insurerId === draft.sel[p]);
-      total += sel.gross;
-      return `<div class="prod"><h3>${esc(prodName(p))}<span class="small muted">${r.offers.length} teklif</span></h3>${offerRows(r.offers, p, draft.sel[p], 'sel-' + p, true)}
-        <details><summary>Hesap ayrıntısı</summary><ul class="lines">${sel.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></details></div>`;
-    }).join('');
-    box.innerHTML = `<h2>Fiyat karşılaştırması</h2>
-      ${draft.products.length ? blocks : '<p class="muted">Soldan en az bir ürün seçin.</p>'}
-      <div class="total"><span>Seçilenlerin toplamı<br><span class="small muted">BSMV dahil, yıllık</span></span><b>${esc(moneyText(total))}</b></div>
-      <div class="row" style="margin-top:14px"><button type="button" id="save-quote" style="flex:1">Teklifi kaydet</button></div>
-      <p class="small muted" style="margin:8px 0 0">Kayıtta tüm bilgiler kontrol edilir; teklif ${S.QUOTE_VALID_DAYS} gün geçerli olur.</p>`;
-    box.querySelectorAll('input[type=radio]').forEach(r => { r.onchange = () => { draft.sel[r.dataset.product] = r.value; renderCompare(); }; });
-    document.getElementById('save-quote').onclick = saveDraft;
-  }
-
-  function saveDraft() {
-    if (isAgency() && !draft.dealerId) { showErrors({ dealerId: 'Teklifin hangi bayi adına alındığını seçin' }); return; }
-    try {
-      const sel = Object.assign({}, draft.sel);
-      const q = S.createQuote(state, draft, me, today(), nowIso());
-      Object.keys(sel).forEach(p => { if (q.products.includes(p) && q.offers.some(o => o.product === p && o.insurerId === sel[p] && !o.error)) S.selectOffer(state, q.id, p, sel[p], me); });
-      persist();
-      draft = null;
-      toast(`${q.no} kaydedildi`);
-      go('teklif-' + q.id);
-    } catch (e) {
-      if (e.fields) { showErrors(e.fields); toast(`Formda ${Object.keys(e.fields).length} hata var`, true); }
-      else toast(e.message, true);
-    }
-  }
-
-  /* ---------- Teklif listesi ve detayı ---------- */
-  let quoteFilter = { status: '', q: '', dealer: '' };
-
-  function viewQuotes() {
-    const t = today(), agency = isAgency();
-    const all = S.visibleQuotes(state, meUser());
-    const needle = quoteFilter.q.trim().toLocaleLowerCase('tr');
-    const list = all.filter(q => (!quoteFilter.status || S.quoteStatus(q, t) === quoteFilter.status)
-      && (!quoteFilter.dealer || q.dealerId === quoteFilter.dealer)
-      && (!needle || [q.no, q.customer.name, q.customer.tckn, q.vehicle.plate, q.vehicle.vin, q.vehicle.brand + ' ' + q.vehicle.model].join(' ').toLocaleLowerCase('tr').includes(needle)));
-    const statuses = ['teklif', 'talep', 'reddedildi', 'police', 'suresi_doldu'];
-    const html = `
-      <div class="head"><div><h1>Teklifler</h1><p>${all.length} teklif, ${list.length} gösteriliyor</p></div><a class="btn" href="#yeni-teklif">Yeni teklif</a></div>
-      <div class="panel" style="margin-bottom:16px"><div class="grid ${agency ? 'cols-3' : 'cols-2'}">
-        <div><label for="qf-q">Ara</label><input id="qf-q" value="${esc(quoteFilter.q)}" placeholder="Teklif no, müşteri, plaka, şasi"></div>
-        <div><label for="qf-s">Durum</label><select id="qf-s"><option value="">Tümü</option>${statuses.map(s => `<option value="${s}"${quoteFilter.status === s ? ' selected' : ''}>${esc(S.STATUS_LABELS[s])} (${all.filter(q => S.quoteStatus(q, t) === s).length})</option>`).join('')}</select></div>
-        ${agency ? `<div><label for="qf-d">Bayi</label><select id="qf-d"><option value="">Tümü</option>${state.dealers.map(d => `<option value="${esc(d.id)}"${quoteFilter.dealer === d.id ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>` : ''}
-      </div></div>
-      ${list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Teklif</th><th>Tarih</th>${agency ? '<th>Bayi</th>' : ''}<th>Müşteri</th><th>Araç</th><th>Ürünler</th><th class="num">Seçili toplam</th><th>Durum</th></tr></thead><tbody>
-        ${list.map(q => `<tr class="link" data-go="teklif-${esc(q.id)}"><td class="nowrap"><a href="#teklif-${esc(q.id)}">${esc(q.no)}</a></td><td class="nowrap">${esc(dateTr(q.createdAt.slice(0, 10)))}</td>${agency ? `<td>${esc(dealerName(q.dealerId))}</td>` : ''}<td>${esc(q.customer.name)}<br><span class="small muted">${esc(maskTckn(q.customer.tckn))}</span></td><td>${esc(q.vehicle.brand)} ${esc(q.vehicle.model)}<br><span class="small muted nowrap">${esc(q.vehicle.plate || 'Yeni tescil')}</span></td><td class="small">${q.products.map(p => esc(prodName(p))).join('<br>')}</td><td class="num">${money(S.selectedOffers(q).reduce((a, o) => a + o.gross, 0))}</td><td>${chip(S.quoteStatus(q, t))}</td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="panel empty">Bu filtreye uyan teklif yok.</div>'}`;
-    return {
-      html, bind() {
-        bindRowLinks();
-        const qi = document.getElementById('qf-q');
-        qi.oninput = () => { quoteFilter.q = qi.value; render(); const n = document.getElementById('qf-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
-        document.getElementById('qf-s').onchange = e => { quoteFilter.status = e.target.value; render(); };
-        const qd = document.getElementById('qf-d');
-        if (qd) qd.onchange = e => { quoteFilter.dealer = e.target.value; render(); };
-      }
-    };
-  }
-
-  function customerDl(c, full) {
-    return `<dl class="dl"><dt>Ad soyad</dt><dd>${esc(c.name)}</dd><dt>T.C. kimlik</dt><dd>${esc(full ? c.tckn : maskTckn(c.tckn))}</dd>
-      <dt>Doğum tarihi</dt><dd>${esc(dateTr(c.birthDate))}</dd><dt>Telefon</dt><dd class="nowrap">${esc(phoneTr(c.phone))}</dd><dt>İl</dt><dd>${esc(c.city)}</dd></dl>`;
-  }
-
-  function vehicleDl(v) {
-    return `<dl class="dl"><dt>Araç</dt><dd>${esc(v.brand)} ${esc(v.model)} (${esc(v.year)})</dd><dt>Silindir</dt><dd>${esc(v.cc)} cc · ${esc(P.bandLabel(P.ccBand(v.cc)))}</dd>
-      <dt>Plaka</dt><dd>${esc(v.plate || 'Yeni tescil')}</dd><dt>Şasi no</dt><dd>${esc(v.vin)}</dd>${v.value ? `<dt>Araç bedeli</dt><dd>${money(v.value)}</dd>` : ''}</dl>`;
-  }
-
-  function optionText(product, o) {
-    if (!o) return '';
-    if (product === 'trafik') return `Basamak ${o.basamak}`;
-    if (product === 'kasko') return o.muafiyet ? '%2 muafiyetli' : 'Muafiyetsiz';
-    if (product === 'ferdi') return `${moneyText(Number(o.teminat))} · ${Number(o.kisi) === 2 ? 'sürücü + yolcu' : 'sürücü'}`;
-    return '';
-  }
-
-  function viewQuote(id) {
-    const q = S.quote(state, id);
-    const u = meUser();
-    if (!q || !(u.role === 'acente' || u.dealerId === q.dealerId)) return notFound('Teklif bulunamadı veya bu kullanıcıyla erişilemiyor.');
-    const t = today(), st = S.quoteStatus(q, t), agency = u.role === 'acente';
-    const editable = ['teklif', 'talep', 'reddedildi'].includes(st);
-    const sel = S.selectedOffers(q);
-    const total = sel.reduce((a, o) => a + o.gross, 0);
-    const canIssue = S.canIssue(state, u, q);
-    const d = S.dealer(state, q.dealerId);
-
-    const prodBlocks = q.products.map(p => {
-      const list = q.offers.filter(o => o.product === p);
-      if (list.length === 1 && list[0].error) return `<div class="prod"><h3>${esc(prodName(p))}</h3><p class="warn">${esc(list[0].error)}</p></div>`;
-      const chosen = list.find(o => o.insurerId === q.selected[p]);
-      const share = o => agency ? `Acente komisyonu ${esc(pct(o.commissionRate))}: ${money(o.commission)}` : `Bayi payı: ${money(P.round2(o.commission * d.share / 100))}`;
-      return `<div class="prod"><h3>${esc(prodName(p))}<span class="small muted">${esc(optionText(p, q.options[p]))}</span></h3>
-        ${offerRows(list, p, q.selected[p] || '', 'q-' + p, editable)}
-        ${editable ? `<label class="check small"><input type="radio" name="q-${esc(p)}" value="" data-product="${esc(p)}"${chosen ? '' : ' checked'}> Bu ürün poliçeleştirilmesin</label>` : ''}
-        ${chosen ? `<p class="small muted" style="margin:4px 0 0">Net ${money(chosen.net)} + BSMV ${money(chosen.tax)} · ${share(chosen)}</p>` : ''}</div>`;
-    }).join('');
-
-    let actions = '';
-    if (st === 'teklif' || st === 'reddedildi') {
-      actions = canIssue ? '<button id="issue">Poliçe kes</button>' : '<button id="request">Poliçe talebi gönder</button>';
-    } else if (st === 'talep') {
-      actions = agency ? '<button id="issue">Poliçe kes</button><button class="ghost" id="reject">Talebi reddet</button>' : '<span class="muted">Acente onayı bekleniyor.</span>';
-    } else if (st === 'suresi_doldu') {
-      actions = '<button id="recalc">Güncel tarifeyle yeniden hesapla</button>';
-    }
-
-    const html = `
-      <div class="head"><div><h1>${esc(q.no)} ${chip(st)}</h1>
-        <p>${esc(dealerName(q.dealerId))} · ${esc(dateTimeTr(q.createdAt))} · Geçerlilik ${esc(dateTr(q.validUntil))} · Başlangıç ${esc(dateTr(q.startDate))}</p></div>
-        <a class="btn ghost" href="#belge-teklif-${esc(q.id)}">Teklif belgesi</a></div>
-      ${st === 'reddedildi' && q.note ? `<div class="panel" style="border-color:var(--red);margin-bottom:16px"><b class="warn">Acente talebi reddetti:</b> ${esc(q.note)}<br><span class="small muted">Bilgileri müşteriyle doğruladıktan sonra yeniden talep gönderebilirsiniz.</span></div>` : ''}
-      <div class="quote-layout">
-        <div><section class="panel"><h2>Sigortalı</h2>${customerDl(q.customer, true)}</section><section class="panel"><h2>Motosiklet</h2>${vehicleDl(q.vehicle)}</section>
-          ${st === 'police' ? `<section class="panel"><h2>Kesilen poliçeler</h2><ul style="margin:0;padding-left:18px">${q.policyIds.map(pid => { const p = S.policy(state, pid); return `<li><a href="#police-${esc(p.id)}">${esc(p.no)}</a> · ${esc(prodName(p.product))} · ${chip(p.status)}</li>`; }).join('')}</ul></section>` : ''}
-        </div>
-        <aside class="compare panel"><h2>Şirket teklifleri</h2>${prodBlocks}
-          <div class="total"><span>Seçilenlerin toplamı<br><span class="small muted">${sel.length} ürün, BSMV dahil</span></span><b>${esc(moneyText(total))}</b></div>
-          <div class="row" style="margin-top:14px">${actions}</div>
-        </aside>
-      </div>`;
-
-    return {
-      html, bind() {
-        view.querySelectorAll('.compare input[type=radio]').forEach(r => {
-          r.onchange = () => { try { S.selectOffer(state, q.id, r.dataset.product, r.value || null, me); persist(); render(); } catch (e) { toast(e.message, true); } };
-        });
-        const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
-        on('request', () => act(() => S.requestIssue(state, q.id, me, today(), nowIso()), 'Poliçe talebi acenteye gönderildi'));
-        on('recalc', () => act(() => S.recalcQuote(state, q.id, me, today(), nowIso()), 'Teklif güncel tarifeyle yeniden hesaplandı'));
-        on('reject', async () => {
-          const f = await ask({ title: `${q.no} talebi reddedilsin mi?`, body: '<label for="rj">Gerekçe (bayiye gösterilir)</label><textarea id="rj" name="rj" required></textarea>', ok: 'Reddet', danger: true, validate: f => f.rj.value.trim() ? '' : 'Gerekçe girin' });
-          if (f) act(() => S.rejectRequest(state, q.id, me, f.rj.value, nowIso()), 'Talep reddedildi');
-        });
-        on('issue', async () => {
-          const items = S.selectedOffers(q);
-          if (!items.length) { toast('Poliçeleştirilecek en az bir teklif seçin', true); return; }
-          const f = await ask({
-            title: 'Poliçe kesilsin mi?',
-            body: `<ul style="padding-left:18px;margin-top:0">${items.map(o => `<li>${esc(prodName(o.product))} — ${esc(o.insurerName)}: ${money(o.gross)}</li>`).join('')}</ul>
-              <p><b>Toplam ${esc(moneyText(items.reduce((a, o) => a + o.gross, 0)))}</b> · Başlangıç ${esc(dateTr(q.startDate < today() ? today() : q.startDate))}</p>
-              <label class="check"><input type="checkbox" name="paid"> Tahsilat / ödeme onayı alındı</label>
-              <label class="check"><input type="checkbox" name="info"> Bilgilendirme formu müşteriye verildi</label>`,
-            ok: 'Poliçeyi kes',
-            validate: f => (f.paid.checked && f.info.checked) ? '' : 'İki onay kutusunu da işaretleyin'
-          });
-          if (!f) return;
-          try {
-            const pols = S.issueQuote(state, q.id, me, today(), nowIso());
-            persist();
-            toast(`${pols.length} poliçe kesildi`);
-            render();
-          } catch (e) { toast(e.message, true); }
-        });
-      }
-    };
-  }
-
-  function act(fn, msg) {
-    try { fn(); persist(); toast(msg); render(); } catch (e) { toast(e.message, true); }
-  }
-
-  /* ---------- Poliçeler ---------- */
-  let polFilter = { status: '', product: '', q: '' };
-
-  function viewPolicies() {
-    const agency = isAgency();
-    const all = S.visiblePolicies(state, meUser());
-    const needle = polFilter.q.trim().toLocaleLowerCase('tr');
-    const list = all.filter(p => (!polFilter.status || p.status === polFilter.status) && (!polFilter.product || p.product === polFilter.product)
-      && (!needle || [p.no, p.quoteNo, p.customer.name, p.customer.tckn, p.vehicle.plate, p.vehicle.vin].join(' ').toLocaleLowerCase('tr').includes(needle)));
-    const html = `
-      <div class="head"><div><h1>Poliçeler</h1><p>${all.filter(p => p.status === 'aktif').length} yürürlükte, ${all.filter(p => p.status === 'iptal').length} iptal</p></div></div>
-      <div class="panel" style="margin-bottom:16px"><div class="grid cols-3">
-        <div><label for="pf-q">Ara</label><input id="pf-q" value="${esc(polFilter.q)}" placeholder="Poliçe no, müşteri, plaka"></div>
-        <div><label for="pf-p">Ürün</label><select id="pf-p"><option value="">Tümü</option>${Object.keys(P.PRODUCTS).map(k => `<option value="${k}"${polFilter.product === k ? ' selected' : ''}>${esc(P.PRODUCTS[k])}</option>`).join('')}</select></div>
-        <div><label for="pf-s">Durum</label><select id="pf-s"><option value="">Tümü</option><option value="aktif"${polFilter.status === 'aktif' ? ' selected' : ''}>Yürürlükte</option><option value="iptal"${polFilter.status === 'iptal' ? ' selected' : ''}>İptal</option></select></div>
-      </div></div>
-      ${list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Poliçe</th>${agency ? '<th>Bayi</th>' : ''}<th>Ürün / şirket</th><th>Sigortalı</th><th>Plaka</th><th>Süre</th><th class="num">Brüt prim</th><th>Durum</th></tr></thead><tbody>
-        ${list.map(p => `<tr class="link" data-go="police-${esc(p.id)}"><td class="nowrap"><a href="#police-${esc(p.id)}">${esc(p.no)}</a></td>${agency ? `<td>${esc(dealerName(p.dealerId))}</td>` : ''}<td>${esc(prodName(p.product))}<br><span class="small muted">${esc(p.insurerName)}</span></td><td>${esc(p.customer.name)}</td><td class="nowrap">${esc(p.vehicle.plate || 'Yeni tescil')}</td><td class="nowrap small">${esc(dateTr(p.start))} –<br>${esc(dateTr(p.end))}</td><td class="num">${money(p.gross)}</td><td>${chip(p.status)}</td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="panel empty">Bu filtreye uyan poliçe yok.</div>'}`;
-    return {
-      html, bind() {
-        bindRowLinks();
-        const qi = document.getElementById('pf-q');
-        qi.oninput = () => { polFilter.q = qi.value; render(); const n = document.getElementById('pf-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
-        document.getElementById('pf-p').onchange = e => { polFilter.product = e.target.value; render(); };
-        document.getElementById('pf-s').onchange = e => { polFilter.status = e.target.value; render(); };
-      }
-    };
-  }
-
-  function viewPolicy(id) {
-    const p = S.policy(state, id), u = meUser();
-    if (!p || !(u.role === 'acente' || u.dealerId === p.dealerId)) return notFound('Poliçe bulunamadı veya bu kullanıcıyla erişilemiyor.');
-    const agency = u.role === 'acente';
-    const html = `
-      <div class="head"><div><h1>${esc(p.no)} ${chip(p.status)}</h1><p>${esc(prodName(p.product))} · ${esc(p.insurerName)} · ${esc(dealerName(p.dealerId))} · Teklif <a href="#teklif-${esc(p.quoteId)}">${esc(p.quoteNo)}</a></p></div>
-        <a class="btn ghost" href="#belge-police-${esc(p.id)}">Poliçe belgesi</a></div>
-      <div class="grid cols-3">
-        <section class="panel"><h2>Sigortalı</h2>${customerDl(p.customer, true)}</section>
-        <section class="panel"><h2>Motosiklet</h2>${vehicleDl(p.vehicle)}</section>
-        <section class="panel"><h2>Prim ve komisyon</h2><dl class="dl">
-          <dt>Süre</dt><dd class="nowrap">${esc(dateTr(p.start))} – ${esc(dateTr(p.end))}</dd>
-          <dt>Kapsam</dt><dd>${esc(optionText(p.product, p.options))}</dd>
-          <dt>Net prim</dt><dd>${money(p.net)}</dd><dt>BSMV</dt><dd>${money(p.tax)}</dd><dt>Brüt prim</dt><dd><b>${money(p.gross)}</b></dd>
-          ${agency ? `<dt>Acente kom.</dt><dd>${esc(pct(p.commissionRate))} · ${money(p.commission)}</dd>` : ''}
-          <dt>Bayi payı</dt><dd>${esc(pct(p.dealerShare))} · ${money(p.dealerCommission)}</dd>
-          <dt>Düzenleyen</dt><dd>${esc((S.user(state, p.issuedBy) || {}).name)} · ${esc(dateTimeTr(p.issuedAt))}</dd></dl></section>
-      </div>
-      ${p.status === 'iptal' ? `<section class="panel" style="margin-top:16px;border-color:var(--red)"><h2>İptal bilgisi</h2><dl class="dl">
-          <dt>İptal tarihi</dt><dd>${esc(dateTr(p.cancel.date))}</dd><dt>Gerekçe</dt><dd>${esc(p.cancel.reason)}</dd>
-          <dt>Kullanılan</dt><dd>${p.cancel.usedDays} gün</dd><dt>Müşteriye iade</dt><dd><b>${money(p.cancel.refund)}</b></dd>
-          ${agency ? `<dt>Komisyon iadesi</dt><dd>${money(p.cancel.commissionReturn)}</dd>` : ''}<dt>Bayi payı iadesi</dt><dd>${money(p.cancel.dealerCommissionReturn)}</dd></dl></section>`
-        : agency ? `<section class="panel" style="margin-top:16px"><h2>Poliçe iptali</h2>
-          <div class="grid cols-3"><div><label for="c-date">İptal tarihi</label><input type="date" id="c-date" value="${esc(today() < p.start ? p.start : today())}" min="${esc(p.start)}" max="${esc(p.end)}"></div>
-          <div><label for="c-reason">Gerekçe</label><select id="c-reason">${CANCEL_REASONS.map(r => `<option>${esc(r)}</option>`).join('')}</select></div>
-          <div><label for="c-note">Not (isteğe bağlı)</label><input id="c-note" autocomplete="off"></div></div>
-          <p id="c-calc" style="margin:14px 0"></p><button class="danger" id="c-go">Poliçeyi iptal et</button></section>`
-        : '<p class="muted" style="margin-top:16px">İptal için acenteyle iletişime geçin.</p>'}`;
-    return {
-      html, bind() {
-        const dEl = document.getElementById('c-date');
-        if (!dEl) return;
-        const calc = () => {
-          const out = document.getElementById('c-calc');
-          if (!dEl.value) { out.textContent = 'Tarih seçin.'; return; }
-          const r = P.cancelRefund(p, dEl.value);
-          out.innerHTML = `Gün esaslı: ${r.usedDays}/${r.totalDays} gün kullanıldı → müşteriye iade <b>${money(r.refund)}</b>, komisyon iadesi ${money(r.commissionReturn)}.`;
-        };
-        dEl.oninput = calc; calc();
-        document.getElementById('c-go').onclick = async () => {
-          const note = document.getElementById('c-note').value.trim();
-          const reason = document.getElementById('c-reason').value + (note ? ' — ' + note : '');
-          const r = P.cancelRefund(p, dEl.value || today());
-          const ok = await ask({ title: `${p.no} iptal edilsin mi?`, body: `<p>${esc(dateTr(dEl.value))} tarihli iptal, gerekçe: ${esc(reason)}.<br>Müşteriye iade: <b>${money(r.refund)}</b>. Bu işlem geri alınamaz.</p>`, ok: 'İptal et', danger: true });
-          if (ok) act(() => S.cancelPolicy(state, p.id, me, dEl.value, reason, nowIso()), 'Poliçe iptal edildi');
-        };
-      }
-    };
-  }
-
-  /* ---------- Belgeler ---------- */
-  function docShell(back, title, sub, body) {
-    return `<div class="row noprint" style="margin-bottom:14px"><a class="btn ghost" href="#${esc(back)}">Kayda dön</a><span class="spacer"></span><button id="print">Yazdır / PDF</button></div>
-      <article class="doc"><div class="doc-top"><div><h1>${esc(title)}</h1><div>${sub}</div></div><div style="text-align:right"><b>Moto Sigorta Demo Acentesi</b><br><span style="font-size:13px">Örnek belge — geçerli değildir</span></div></div>${body}
-      <div class="foot">Bu belge yazılım tanıtımı için üretilmiştir. Gerçek bir sigorta şirketi tarafından düzenlenmemiştir, teminat sağlamaz ve resmî belge olarak kullanılamaz.</div></article>
-      <p class="small muted noprint" style="text-align:center">Yazdırma bu önizleme penceresinde kapalı olabilir; program bilgisayarda tarayıcıyla açıldığında çalışır.</p>`;
-  }
-  const bindPrint = () => { const b = document.getElementById('print'); if (b) b.onclick = tryPrint; };
-
-  function viewQuoteDoc(id) {
-    const q = S.quote(state, id), u = meUser();
-    if (!q || !(u.role === 'acente' || u.dealerId === q.dealerId)) return notFound('Teklif bulunamadı.');
-    const body = `<div class="grid cols-2" style="margin-bottom:18px"><div><h3>Sigortalı</h3>${customerDl(q.customer, false)}</div><div><h3>Motosiklet</h3>${vehicleDl(q.vehicle)}</div></div>
-      <div class="scroll"><table><thead><tr><th>Ürün</th><th>Şirket</th><th class="num">Net</th><th class="num">BSMV</th><th class="num">Brüt</th><th>Seçim</th></tr></thead><tbody>
-      ${q.offers.map(o => o.error ? `<tr><td>${esc(prodName(o.product))}</td><td colspan="5">${esc(o.error)}</td></tr>` : `<tr><td>${esc(prodName(o.product))}</td><td>${esc(o.insurerName)}</td><td class="num">${money(o.net)}</td><td class="num">${money(o.tax)}</td><td class="num"><b>${money(o.gross)}</b></td><td>${q.selected[o.product] === o.insurerId ? '✓' : ''}</td></tr>`).join('')}
-      </tbody></table></div>
-      <p style="margin-top:14px">Seçilenlerin toplamı: <b>${money(S.selectedOffers(q).reduce((a, o) => a + o.gross, 0))}</b>. Teklif ${esc(dateTr(q.validUntil))} tarihine kadar geçerlidir; fiyatlar 1 yıllık süre içindir.</p>`;
-    return { html: docShell('teklif-' + q.id, 'Sigorta teklifi', `${esc(q.no)} · ${esc(dateTr(q.createdAt.slice(0, 10)))} · ${esc(dealerName(q.dealerId))}`, body), bind: bindPrint };
-  }
-
-  function viewPolicyDoc(id) {
-    const p = S.policy(state, id), u = meUser();
-    if (!p || !(u.role === 'acente' || u.dealerId === p.dealerId)) return notFound('Poliçe bulunamadı.');
-    const cover = {
-      trafik: 'Karayolları Trafik Kanunu kapsamındaki zorunlu mali sorumluluk teminatı; limitler düzenleme tarihindeki asgari tutarlardır (demo belgede gösterilmez).',
-      kasko: `Araç bedeli ${moneyText(p.vehicle.value)} üzerinden çarpma, çalınma, yanma ve doğal afet teminatları. ${p.options.muafiyet ? 'Her hasarda %2 muafiyet uygulanır.' : 'Muafiyet yoktur.'}`,
-      ferdi: `Vefat ve sürekli sakatlık: kişi başı ${moneyText(Number(p.options.teminat))}; ${Number(p.options.kisi) === 2 ? 'sürücü ve bir yolcu' : 'yalnızca sürücü'}.`
-    }[p.product];
-    const body = `<div class="grid cols-2" style="margin-bottom:18px"><div><h3>Sigortalı</h3>${customerDl(p.customer, false)}</div><div><h3>Motosiklet</h3>${vehicleDl(p.vehicle)}</div></div>
-      <h3>Teminat</h3><p>${esc(cover)}</p>
-      <dl class="dl" style="margin-top:12px"><dt>Sigortacı</dt><dd>${esc(p.insurerName)}</dd><dt>Süre</dt><dd>${esc(dateTr(p.start))} 12:00 – ${esc(dateTr(p.end))} 12:00</dd>
-      <dt>Net prim</dt><dd>${money(p.net)}</dd><dt>BSMV</dt><dd>${money(p.tax)}</dd><dt>Ödenecek</dt><dd><b>${money(p.gross)}</b></dd>
-      ${p.status === 'iptal' ? `<dt>Durum</dt><dd><b>İPTAL</b> · ${esc(dateTr(p.cancel.date))} · iade ${money(p.cancel.refund)}</dd>` : ''}</dl>`;
-    return { html: docShell('police-' + p.id, prodName(p.product) + ' poliçesi', `${esc(p.no)} · Düzenleme ${esc(dateTr(p.issuedAt.slice(0, 10)))}`, body), bind: bindPrint };
-  }
-
-  /* ---------- Rapor ---------- */
-  let repRange = null;
-
-  function viewReport() {
-    const t = today();
-    if (!repRange) repRange = { from: t.slice(0, 8) + '01', to: t };
-    const u = meUser(), agency = u.role === 'acente';
-    const rows = S.dealerReport(state, u, repRange.from, repRange.to);
-    const tot = k => P.round2(rows.reduce((a, r) => a + r[k], 0));
-    const pols = S.visiblePolicies(state, u).filter(p => { const d = p.issuedAt.slice(0, 10); return d >= repRange.from && d <= repRange.to; });
-    const html = `
-      <div class="head"><div><h1>Üretim raporu</h1><p>Düzenleme tarihine göre; iptallerde iade edilen prim ve komisyon düşülür.</p></div>
-        <div class="row"><button class="ghost" id="csv-copy">CSV kopyala</button><button class="ghost" id="csv-dl">CSV indir</button></div></div>
-      <div class="panel" style="margin-bottom:16px"><div class="row">
-        <div><label for="r-from">Başlangıç</label><input type="date" id="r-from" value="${esc(repRange.from)}"></div>
-        <div><label for="r-to">Bitiş</label><input type="date" id="r-to" value="${esc(repRange.to)}"></div>
-        <div style="align-self:end" class="row"><button class="ghost" data-range="month">Bu ay</button><button class="ghost" data-range="30">Son 30 gün</button><button class="ghost" data-range="year">Bu yıl</button></div>
-      </div></div>
-      <div class="scroll"><table><thead><tr><th>Bayi</th><th class="num">Teklif</th><th class="num">Poliçe</th><th class="num">İptal</th><th class="num">Dönüşüm</th><th class="num">Brüt prim</th>${agency ? '<th class="num">Acente kom.</th>' : ''}<th class="num">Bayi payı</th></tr></thead><tbody>
-        ${rows.map(r => `<tr><td>${esc(r.dealerName)}</td><td class="num">${r.quotes}</td><td class="num">${r.policies}</td><td class="num">${r.cancelled}</td><td class="num">%${r.conversion}</td><td class="num">${money(r.gross)}</td>${agency ? `<td class="num">${money(r.commission)}</td>` : ''}<td class="num">${money(r.dealerCommission)}</td></tr>`).join('')}
-        ${rows.length > 1 ? `<tr><td><b>Toplam</b></td><td class="num"><b>${tot('quotes')}</b></td><td class="num"><b>${tot('policies')}</b></td><td class="num"><b>${tot('cancelled')}</b></td><td></td><td class="num"><b>${money(tot('gross'))}</b></td>${agency ? `<td class="num"><b>${money(tot('commission'))}</b></td>` : ''}<td class="num"><b>${money(tot('dealerCommission'))}</b></td></tr>` : ''}
-      </tbody></table></div>
-      <h2 style="margin:28px 0 10px">Dönemdeki poliçeler (${pols.length})</h2>
-      ${pols.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Poliçe</th><th>Bayi</th><th>Ürün</th><th>Şirket</th><th>Sigortalı</th><th class="num">Brüt</th><th>Durum</th></tr></thead><tbody>
-        ${pols.map(p => `<tr><td class="nowrap"><a href="#police-${esc(p.id)}">${esc(p.no)}</a></td><td>${esc(dealerName(p.dealerId))}</td><td>${esc(prodName(p.product))}</td><td>${esc(p.insurerName)}</td><td>${esc(p.customer.name)}</td><td class="num">${money(p.gross)}</td><td>${chip(p.status)}</td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="panel empty">Bu dönemde poliçe yok.</div>'}`;
-
-    const csv = () => {
-      const cell = v => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-      const n = x => String(x).replace('.', ',');
-      const head = ['Poliçe no', 'Bayi', 'Ürün', 'Şirket', 'Sigortalı', 'Plaka', 'Başlangıç', 'Bitiş', 'Net', 'BSMV', 'Brüt', ...(agency ? ['Acente komisyonu'] : []), 'Bayi payı', 'Durum', 'İade'];
-      const lines = pols.map(p => [p.no, dealerName(p.dealerId), prodName(p.product), p.insurerName, p.customer.name, p.vehicle.plate, p.start, p.end, n(p.net), n(p.tax), n(p.gross), ...(agency ? [n(p.commission)] : []), n(p.dealerCommission), S.STATUS_LABELS[p.status], p.cancel ? n(p.cancel.refund) : ''].map(cell).join(';'));
-      return '﻿' + [head.join(';')].concat(lines).join('\r\n');
-    };
-
-    return {
-      html, bind() {
-        const set = () => { repRange = { from: document.getElementById('r-from').value, to: document.getElementById('r-to').value }; render(); };
-        document.getElementById('r-from').onchange = set;
-        document.getElementById('r-to').onchange = set;
-        view.querySelectorAll('[data-range]').forEach(b => {
-          b.onclick = () => {
-            const k = b.dataset.range;
-            repRange = { from: k === 'month' ? t.slice(0, 8) + '01' : k === 'year' ? t.slice(0, 5) + '01-01' : P.addDays(t, -29), to: t };
-            render();
-          };
-        });
-        document.getElementById('csv-copy').onclick = async () => {
-          try { await navigator.clipboard.writeText(csv().slice(1)); toast('CSV panoya kopyalandı; Excel\'e yapıştırabilirsiniz'); }
-          catch (e) { toast('Pano erişimi kapalı', true); }
-        };
-        document.getElementById('csv-dl').onclick = () => {
-          try {
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(new Blob([csv()], { type: 'text/csv;charset=utf-8' }));
-            a.download = `uretim-${repRange.from}-${repRange.to}.csv`;
-            document.body.appendChild(a); a.click(); a.remove();
-            toast('İndirme başlatıldı (önizlemede kapalıysa "CSV kopyala"yı kullanın)');
-          } catch (e) { toast('İndirme bu pencerede kapalı; "CSV kopyala"yı kullanın', true); }
-        };
-      }
-    };
-  }
-
-  /* ---------- Tarife (acente) ---------- */
-  function viewTariff() {
-    const t = state.tariff;
-    const num = (path, step) => `<input type="number" step="${step || 'any'}" min="0" data-t="${path}" value="${esc(getPath(t, path))}" aria-label="${esc(path)}">`;
-    const bandRows = key => P.CC_BANDS.map(b => `<tr><td>${esc(b.label)}</td><td>${num(key + '.' + b.id)}</td></tr>`).join('');
-    const html = `
-      <div class="head"><div><h1>Tarife</h1><p>Değişiklikler yalnızca yeni ve yeniden hesaplanan tekliflere uygulanır; kaydedilmiş teklif ve poliçelerin primi değişmez.</p></div>
-        <div class="row"><button class="ghost" id="t-default">Örnek tarifeye dön</button><button id="t-save">Tarifeyi kaydet</button></div></div>
-      <section class="panel"><h2>Sigorta şirketleri</h2><div class="scroll"><table><thead><tr><th>Şirket</th><th>Aktif</th><th>Trafik katsayı</th><th>Kasko katsayı</th><th>Ferdi katsayı</th><th>Trafik kom. %</th><th>Kasko kom. %</th><th>Ferdi kom. %</th></tr></thead><tbody>
-        ${t.insurers.map((ins, i) => `<tr><td><input data-t="insurers.${i}.name" value="${esc(ins.name)}" aria-label="Şirket adı" style="min-width:10em"></td><td><input type="checkbox" data-t="insurers.${i}.active"${ins.active ? ' checked' : ''} aria-label="Aktif"></td>
-          ${['trafik', 'kasko', 'ferdi'].map(p => `<td>${num(`insurers.${i}.mult.${p}`, '0.01')}</td>`).join('')}${['trafik', 'kasko', 'ferdi'].map(p => `<td>${num(`insurers.${i}.commission.${p}`, '0.5')}</td>`).join('')}</tr>`).join('')}
-      </tbody></table></div></section>
-      <div class="grid cols-3" style="margin-top:16px">
-        <section class="panel"><h2>Zorunlu trafik</h2><table><thead><tr><th>Silindir</th><th>Taban net prim (TL)</th></tr></thead><tbody>${bandRows('trafik.base')}</tbody></table>
-          <h3 style="margin-top:16px">Basamak katsayıları</h3><table><tbody>${Object.keys(t.trafik.basamak).map(b => `<tr><td>Basamak ${b}</td><td>${num('trafik.basamak.' + b, '0.01')}</td></tr>`).join('')}</tbody></table></section>
-        <section class="panel"><h2>Kasko</h2><table><thead><tr><th>Silindir</th><th>Oran (% bedel)</th></tr></thead><tbody>${bandRows('kasko.rate')}</tbody></table>
-          <h3 style="margin-top:16px">Katsayılar</h3><table><tbody>
-          ${t.kasko.driverAge.map((r, i) => `<tr><td>Sürücü yaşı ${i === 0 ? '≤' + r.maxAge : i === t.kasko.driverAge.length - 1 ? '>' + t.kasko.driverAge[i - 1].maxAge : (t.kasko.driverAge[i - 1].maxAge + 1) + '–' + r.maxAge}</td><td>${num(`kasko.driverAge.${i}.factor`, '0.01')}</td></tr>`).join('')}
-          ${t.kasko.vehicleAge.map((r, i) => `<tr><td>Araç yaşı ${i === 0 ? '≤' + r.maxAge : i === t.kasko.vehicleAge.length - 1 ? '>' + t.kasko.vehicleAge[i - 1].maxAge : (t.kasko.vehicleAge[i - 1].maxAge + 1) + '–' + r.maxAge}</td><td>${num(`kasko.vehicleAge.${i}.factor`, '0.01')}</td></tr>`).join('')}
-          <tr><td>%2 muafiyet katsayısı</td><td>${num('kasko.muafiyetFactor', '0.01')}</td></tr>
-          <tr><td>Asgari prim (TL)</td><td>${num('kasko.minPremium')}</td></tr>
-          <tr><td>Azami araç yaşı</td><td>${num('kasko.maxVehicleAge', '1')}</td></tr></tbody></table></section>
-        <section class="panel"><h2>Ferdi kaza ve vergi</h2><table><thead><tr><th>Teminat</th><th>Kişi başı net (TL)</th></tr></thead><tbody>
-          ${Object.keys(t.ferdi.perPerson).map(k => `<tr><td>${esc(moneyText(Number(k)))}</td><td>${num('ferdi.perPerson.' + k)}</td></tr>`).join('')}</tbody></table>
-          <h3 style="margin-top:16px">Vergi</h3><table><tbody><tr><td>BSMV %</td><td>${num('bsmvRate', '0.5')}</td></tr></tbody></table>
-          <p class="small muted">Demo sadeleştirmesi: tüm ürünlere net prim üzerinden tek oran uygulanır.</p></section>
-      </div>`;
-    return {
-      html, bind() {
-        document.getElementById('t-save').onclick = () => {
-          const nt = JSON.parse(JSON.stringify(state.tariff));
-          let bad = null;
-          view.querySelectorAll('[data-t]').forEach(el => {
-            const path = el.dataset.t;
-            if (el.type === 'checkbox') setPath(nt, path, el.checked);
-            else if (el.type === 'number') {
-              const v = Number(el.value);
-              if (el.value === '' || !isFinite(v) || v < 0 || (/mult|base|rate|factor|perPerson|muafiyet/.test(path) && v <= 0)) { bad = bad || el; el.style.borderColor = 'var(--red)'; }
-              else { el.style.borderColor = ''; setPath(nt, path, v); }
-            } else {
-              if (!el.value.trim()) { bad = bad || el; el.style.borderColor = 'var(--red)'; } else setPath(nt, path, el.value.trim());
-            }
-          });
-          if (bad) { bad.focus(); toast('İşaretli alanlara geçerli bir değer girin', true); return; }
-          if (!nt.insurers.some(i => i.active)) { toast('En az bir şirket aktif olmalı', true); return; }
-          act(() => S.updateTariff(state, me, nt, nowIso()), 'Tarife kaydedildi');
-        };
-        document.getElementById('t-default').onclick = async () => {
-          const ok = await ask({ title: 'Örnek tarifeye dönülsün mü?', body: '<p>Yaptığınız tüm tarife değişiklikleri silinir.</p>', ok: 'Örnek tarifeye dön', danger: true });
-          if (ok) act(() => S.updateTariff(state, me, P.defaultTariff(), nowIso()), 'Örnek tarife yüklendi');
-        };
-      }
-    };
-  }
-
-  /* ---------- Bayiler (acente) ---------- */
-  function viewDealers() {
-    const row = d => `<tr data-d="${esc(d.id)}"><td><input data-f="name" value="${esc(d.name)}" aria-label="Bayi adı"></td>
-      <td><select data-f="city" aria-label="İl">${CITIES.map(c => `<option${d.city === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></td>
-      <td><input type="number" data-f="share" min="0" max="100" step="1" value="${esc(d.share)}" aria-label="Komisyon payı" style="width:6em"></td>
-      <td><input type="checkbox" data-f="directIssue"${d.directIssue ? ' checked' : ''} aria-label="Doğrudan kesim"></td>
-      <td><input type="checkbox" data-f="active"${d.active ? ' checked' : ''} aria-label="Aktif"></td>
-      <td><button class="ghost" data-save>Kaydet</button></td></tr>`;
-    const html = `
-      <div class="head"><div><h1>Bayiler</h1><p>Komisyon payı, acente komisyonundan bayiye ayrılan yüzdedir. "Doğrudan kesim" açık bayiler poliçeyi onay beklemeden keser.</p></div></div>
-      <div class="scroll"><table><thead><tr><th>Bayi</th><th>İl</th><th>Kom. payı %</th><th>Doğrudan kesim</th><th>Aktif</th><th></th></tr></thead><tbody>
-        ${state.dealers.map(row).join('')}
-        ${row({ id: '', name: '', city: 'İstanbul', share: 40, directIssue: false, active: true }).replace('data-save>Kaydet', 'data-save>Ekle')}
-      </tbody></table></div>
-      <p class="small muted">Yeni bayi eklendiğinde, kullanıcı listesine o bayi için bir satış kullanıcısı da eklenir.</p>`;
-    return {
-      html, bind() {
-        view.querySelectorAll('[data-save]').forEach(b => {
-          b.onclick = () => {
-            const tr = b.closest('tr'), g = f => tr.querySelector(`[data-f="${f}"]`);
-            const d = { id: tr.dataset.d, name: g('name').value, city: g('city').value, share: g('share').value, directIssue: g('directIssue').checked, active: g('active').checked };
-            act(() => S.updateDealer(state, me, d, nowIso()), d.id ? 'Bayi kaydedildi' : 'Bayi eklendi');
-          };
-        });
-      }
-    };
-  }
-
   /* ---------- açılış ---------- */
   function boot() {
-    let s = null;
-    try { s = S.load(); } catch (e) { s = null; }
-    state = s || seed();
-    persist();
-    try { const saved = localStorage.getItem('motor-sigorta-demo-user'); if (saved && S.user(state, saved)) me = saved; } catch (e) { /* yok */ }
+    try { state = S.load(); } catch (e) { state = null; }
+    if (!state) { state = seed(); persist(); }
+    try { const u = localStorage.getItem('motor-sigorta-demo-user'); if (u && S.user(state, u)) me = u; } catch (e) { /* yok */ }
     whoSel.onchange = () => {
       me = whoSel.value;
       try { localStorage.setItem('motor-sigorta-demo-user', me); } catch (e) { /* yok */ }
-      draft = null; quoteFilter = { status: '', q: '', dealer: '' };
-      toast(`${meUser().name} olarak devam ediliyor`);
-      go('panel');
+      draft = null; rForm = null; listTab = 'bekleyen'; listQ = ''; listDealer = '';
+      toast(`${meUser().name} olarak devam`);
+      go(isAgency() ? 'isler' : 'yeni');
     };
     window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
     render();
