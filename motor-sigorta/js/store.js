@@ -11,7 +11,7 @@
   var P = node ? require('./pricing.js') : root.Pricing;
   var V = node ? require('./validation.js') : root.Validation;
 
-  var STORAGE_KEY = 'motor-sigorta-demo-v2';
+  var STORAGE_KEY = 'motosigortam-demo-v3';
   var PLATE_LATE_DAYS = 30; // ruhsat bu kadar günde gelmediyse acenteye uyarı
 
   var STATUS = {
