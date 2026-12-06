@@ -227,7 +227,7 @@
     if (draft.stage === 'check') return viewCheck();
     if (draft.reading) return `${steps(1)}<h1>${draft.readingStep === 'ocr' ? 'Fotoğraf okunuyor' : 'Fatura okunuyor'}</h1>
       <div class="card ocr-wait" style="margin-top:18px"><div class="spin"></div><div><p>${esc(draft.readingName)} içinden bilgiler çıkarılıyor…</p>
-        ${draft.readingStep === 'ocr' ? `<p class="small muted" id="ocr-prog">Hazırlanıyor…</p><div class="readbar"><i id="ocr-bar" style="width:0%"></i></div><p class="small muted">İlk okumada okuma motoru indirilir (~6 MB), sonrakiler hızlıdır.</p>` : ''}</div></div>`;
+        ${draft.readingStep === 'ocr' ? `<p class="small muted" id="ocr-prog">Hazırlanıyor…</p><div class="readbar"><i id="ocr-bar" style="width:0%"></i></div><p class="small muted" id="ocr-note">İlk okumada okuma motoru indirilir (~6 MB), sonrakiler hızlıdır.</p>` : ''}</div></div>`;
     const html = `
       ${steps(1)}
       <div class="head"><div><h1>Yeni poliçe</h1><p>Proforma veya faturayı yükleyin, bilgiler kendiliğinden dolsun.</p></div></div>
@@ -325,6 +325,9 @@
       if (el) el.textContent = window.Ocr.progressText(m);
       const bar = document.getElementById('ocr-bar');
       if (bar && m && /recognizing/.test(m.status)) bar.style.width = Math.round((m.progress || 0) * 100) + '%';
+      const note = document.getElementById('ocr-note');
+      if (note && m && /^claude/.test(m.status)) note.textContent = 'Belge yalnızca okunmak için Claude\'a gönderilir. Okunanları mutlaka kontrol edin.';
+      if (bar && m && m.status === 'claude') bar.classList.add('busy');
     });
     return I.cleanOcrText(r.text);
   }

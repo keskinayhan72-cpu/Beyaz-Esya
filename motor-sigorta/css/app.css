@@ -156,6 +156,8 @@ input[type=checkbox],input[type=radio]{-webkit-appearance:auto;appearance:auto;w
 .doc-strip .info b{display:block;overflow-wrap:anywhere;font-size:15px}
 .readbar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}
 .readbar i{display:block;height:100%;background:var(--ok)}
+.readbar i.busy{width:35%!important;animation:rb 1.4s ease-in-out infinite}
+@keyframes rb{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
 .photo{width:100%;max-height:70svh;object-fit:contain;border:1px solid var(--line);border-radius:12px;background:#fff}
 
 /* ---------- Teklif ---------- */

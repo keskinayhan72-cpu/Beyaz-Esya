@@ -27,7 +27,8 @@ Testler (Node 20+): `npm test`
    - Araç: şasi no, motor no, marka, model, model yılı, silindir, kullanım tarzı (hususi/ticari),
      fatura bedeli (KDV dahil genel toplam)
    Metinli PDF doğrudan okunur. **Fotoğraf ve taranmış PDF'te yazı OCR ile okunur** (Tesseract.js, Türkçe; tarayıcıda,
-   belge hiçbir yere gönderilmez). İlk okumada okuma motoru indirilir (~6 MB), sonrakiler birkaç saniyedir. Fotoğraftan
+   belge hiçbir yere gönderilmez). Program Claude içinde açıldığında belge, kullanıcının izniyle Claude'a okutulur
+   (önizleme dış dosya indirmeye izin vermez). Okuma 30 saniye ilerlemezse bırakılır, ekran takılı kalmaz. İlk okumada okuma motoru indirilir (~6 MB), sonrakiler birkaç saniyedir. Fotoğraftan
    okunan alanlar "Fotoğraftan okundu, kontrol edin" diye işaretlenir; bulunamayanlar **sarı**dır. OCR'ın sık hataları
    düzeltilir (şasi noda O→0, I→1; "530,000,00" gibi tutarlar). Bayinin kendi vergi numarası satıcı olarak tanınır,
    alıcı sanılmaz. Fatura yerine ruhsat yüklenirse ruhsattaki bilgiler kullanılır.

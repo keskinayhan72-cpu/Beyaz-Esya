@@ -424,3 +424,19 @@ test('OCR hataları: şasi noda O/0 karışıklığı, tutarda virgül binlik', 
   assert.equal(r.data.vehicle.vin, 'JH2RC9000SK102938');
   assert.equal(r.data.vehicle.value, '530000');
 });
+
+test('Claude okuma biçimi: fatura ve ruhsat etiket satırları tam okunur, satıcı alıcı sanılmaz', () => {
+  const fat = 'BELGE: FATURA\nSatıcı Vergi No: 8765432107\nAlıcı: Deniz Arslan\nT.C. Kimlik No: 64195370836\nCep Tel: 0532 905 14 63\n'
+    + 'Marka: Honda\nModel: NC750X DCT\nModel Yılı: 2026\nSilindir Hacmi: 745 cc\nŞasi No: JH2RC9000SK102938\n'
+    + 'Motor No: RC90E-2102938\nKullanım Tarzı: Hususi\nGenel Toplam: 530.000,00 TL';
+  const r = I.parseInvoiceText(fat, { excludeVkn: ['8765432107'] });
+  assert.deepEqual(r.data.insured, { idNo: '64195370836', name: 'Deniz Arslan', phone: '05329051463' });
+  assert.equal(r.data.vehicle.vin, 'JH2RC9000SK102938');
+  assert.equal(r.data.vehicle.value, '530000');
+  const ruh = 'BELGE: RUHSAT\n(A) PLAKA: 64 BC 066\n(D.1) MARKASI: KTM\n(D.2) TİPİ: 390 DUKE\n(D.4) MODEL YILI: 2026\n'
+    + '(P.5) MOTOR NO: JPJ40-218745\n(E) ŞASE NO: VBKJPJ403SC218745\n(Y.2) KULLANIM AMACI: HUSUSİ\n'
+    + '(C.1.1) SOYADI / TİCARİ ÜNVANI: DEMİR\n(C.1.2) ADI: MURAT\n(Y.4) T.C. KİMLİK NO / VERGİ NO: 31860475240';
+  assert.ok(I.looksLikeRuhsat(ruh));
+  const d = I.parseRuhsatText(ruh).data;
+  assert.equal(d.plate, '64 BC 066'); assert.equal(d.vin, 'VBKJPJ403SC218745'); assert.equal(d.name, 'MURAT DEMİR');
+});
