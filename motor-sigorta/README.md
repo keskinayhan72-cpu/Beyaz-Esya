@@ -1,4 +1,4 @@
-# Moto Sigorta — bayi poliçe programı (DEMO)
+# MotoSigortam — bayi poliçe programı (DEMO)
 
 Motosiklet mağazalarındaki **plasiyerler** için sade bir sigorta ekranı: proforma veya faturayı yükle,
 teklifi gör, **Poliçeyi kes**. Ruhsat gelince plakayı girip bilgileri karşılaştır.
@@ -10,7 +10,11 @@ teklifi gör, **Poliçeyi kes**. Ruhsat gelince plakayı girip bilgileri karşı
 ## Çalıştırma
 
 Kurulum gerekmez: `index.html` dosyasını tarayıcıda açın. Veriler tarayıcıda (localStorage) tutulur.
-Üst şeritteki **Demo kullanıcı** listesinden plasiyer ve acente arasında geçilir.
+Sağ üstteki kullanıcı düğmesinden plasiyer ve acente arasında geçilir; demo verisi de buradan sıfırlanır.
+
+**Telefonda:** ekran telefona göre tasarlandı. Menü altta sekme çubuğudur; kontrol ekranında toplam tutar ve
+**Poliçeyi kes** düğmesi alta sabitlenir. **Fotoğraf çek** düğmesi doğrudan arka kamerayı açar. Tarayıcının
+"Ana ekrana ekle" seçeneğiyle MotoSigortam uygulama gibi tam ekran açılır (`manifest.webmanifest`).
 
 Testler (Node 20+): `npm test`
 
@@ -54,6 +58,8 @@ Testler (Node 20+): `npm test`
 
 ```
 index.html            Uygulama kabuğu
+manifest.webmanifest  Ana ekrana ekleme (PWA) bilgisi
+img/                  Logo ve uygulama ikonları
 css/app.css           Görünüm (telefon öncelikli, yazdırma)
 js/invoice.js         Fatura/proforma metninden bilgi okuma
 js/pricing.js         Prim hesabı, gün esaslı iade

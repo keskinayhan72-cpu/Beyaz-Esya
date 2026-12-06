@@ -1,11 +1,29 @@
-/* Moto Sigorta — arayüz (DEMO). */
+/* MotoSigortam — arayüz (DEMO). */
 {
   'use strict';
 
   const P = window.Pricing, V = window.Validation, S = window.Store, I = window.Invoice, X = window.Samples;
   const view = document.getElementById('view');
   const nav = document.getElementById('nav');
-  const whoSel = document.getElementById('who');
+  const tabbar = document.getElementById('tabbar');
+
+  /* Çizgi simgeler (24×24, currentColor) */
+  const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    yeni: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>'),
+    policelerim: svg('<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>'),
+    isler: svg('<path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.5 5h13L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z"/>'),
+    dosyalar: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+    rapor: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
+    ayarlar: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+    camera: svg('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/>'),
+    file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
+    user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>'),
+    moto: svg('<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 10h5l4.5 6.5M8 10H6M14 10l1-3h3"/>'),
+    offer: svg('<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/>'),
+    search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+    check: svg('<path d="m5 12 5 5 9-10"/>')
+  };
   const CANCEL_REASONS = ['Araç satışı iptal edildi', 'Müşteri vazgeçti', 'Hatalı düzenleme', 'Araç başka şirkette sigortalandı', 'Diğer'];
 
   /* ---------- yardımcılar ---------- */
@@ -109,6 +127,36 @@
     return [['yeni', 'Yeni poliçe'], ['policelerim', 'Poliçelerim', waiting]];
   }
 
+  function renderChrome(active) {
+    const items = navItems();
+    const link = ([k, label, n]) => `<a href="#${k}"${k === active ? ' aria-current="page"' : ''}>${ICON[k]}<span>${esc(label)}</span>${n ? `<span class="count">${n}</span>` : ''}</a>`;
+    nav.innerHTML = items.map(link).join('');
+    tabbar.innerHTML = items.map(link).join('');
+    const u = meUser();
+    document.getElementById('avatar').textContent = (u.name.trim()[0] || '?').toLocaleUpperCase('tr');
+    document.getElementById('me-name').textContent = isAgency() ? 'Acente' : u.name.split(' — ')[0];
+    document.getElementById('me-sub').textContent = isAgency() ? 'Yönetim paneli' : dealerOf(u.dealerId).name;
+    document.getElementById('me-btn').setAttribute('aria-label', `Kullanıcı: ${u.name}. Değiştirmek için dokunun`);
+  }
+
+  function openSheet() {
+    const sheet = document.getElementById('sheet');
+    const list = document.getElementById('who-list');
+    list.innerHTML = state.users.map(u => `<button type="button" data-u="${esc(u.id)}" aria-pressed="${u.id === me}"><span class="avatar">${esc((u.name.trim()[0] || '?').toLocaleUpperCase('tr'))}</span><span>${esc(u.role === 'acente' ? 'Acente' : u.name.split(' — ')[0])}<small>${esc(u.role === 'acente' ? 'Yönetim paneli' : 'Plasiyer · ' + dealerOf(u.dealerId).name)}</small></span></button>`).join('');
+    list.querySelectorAll('[data-u]').forEach(b => {
+      b.onclick = () => {
+        sheet.close();
+        if (b.dataset.u === me) return;
+        me = b.dataset.u;
+        try { localStorage.setItem('motor-sigorta-demo-user', me); } catch (e) { /* yok */ }
+        draft = null; rForm = null; listTab = 'bekleyen'; listQ = ''; listDealer = '';
+        toast(`${meUser().name} olarak devam`);
+        go(isAgency() ? 'isler' : 'yeni');
+      };
+    });
+    try { sheet.showModal(); } catch (e) { sheet.setAttribute('open', ''); }
+  }
+
   function go(h) { if (location.hash === '#' + h) render(); else location.hash = h; }
 
   function render() {
@@ -127,9 +175,9 @@
       else if ((m = /^belge-(s\d+)$/.exec(h))) { active = ''; out = viewDocs(m[1]); }
       else { location.replace('#' + home); return; }
     } catch (e) { out = `<div class="card empty">${esc(e.message)}</div>`; }
-    nav.innerHTML = navItems().map(([k, label, n]) => `<a href="#${k}"${k === active ? ' aria-current="page"' : ''}>${esc(label)}${n ? `<span class="count">${n}</span>` : ''}</a>`).join('');
-    document.getElementById('who-line').textContent = isAgency() ? 'Acente paneli' : dealerOf(meUser().dealerId).name;
-    whoSel.innerHTML = state.users.map(u => `<option value="${esc(u.id)}"${u.id === me ? ' selected' : ''}>${esc(u.name)}</option>`).join('');
+    renderChrome(active);
+    // Poliçe akışında (kontrol adımı) alt sekmeler gizlenir, yerine sabit "Poliçeyi kes" çubuğu gelir
+    document.body.classList.toggle('flow', h === 'yeni' && !!draft && draft.stage === 'check');
     view.innerHTML = out.html || out;
     if (out.bind) out.bind();
   }
@@ -148,29 +196,40 @@
     };
   }
 
+  function steps(n) {
+    const names = ['Fatura', 'Kontrol ve teklif', 'Poliçe'];
+    return `<ol class="steps" aria-label="Adım ${n} / 3">${names.map((t, i) => `<li class="${i + 1 < n ? 'ok' : i + 1 === n ? 'on' : ''}"${i + 1 === n ? ' aria-current="step"' : ''}>${i + 1}. ${t}</li>`).join('')}</ol>`;
+  }
+
   function viewNew() {
     if (!draft) draft = blankDraft();
     if (draft.stage === 'done') return viewDone();
     if (draft.stage === 'check') return viewCheck();
-    if (draft.reading) return `<h1>Fatura okunuyor</h1><div class="card" style="display:flex;gap:16px;align-items:center;margin-top:18px"><div class="spin"></div><p>${esc(draft.readingName)} içinden bilgiler çıkarılıyor…</p></div>`;
+    if (draft.reading) return `${steps(1)}<h1>Fatura okunuyor</h1><div class="card" style="display:flex;gap:16px;align-items:center;margin-top:18px"><div class="spin"></div><p>${esc(draft.readingName)} içinden bilgiler çıkarılıyor…</p></div>`;
     const html = `
-      <div class="head"><div><h1>Yeni poliçe</h1><p>Proforma veya faturayı yükleyin; bilgiler otomatik dolar.</p></div></div>
+      ${steps(1)}
+      <div class="head"><div><h1>Yeni poliçe</h1><p>Proforma veya faturayı yükleyin, bilgiler kendiliğinden dolsun.</p></div></div>
       <label class="drop" id="drop" for="file">
-        <svg viewBox="0 0 72 72" aria-hidden="true"><rect x="14" y="6" width="44" height="58" rx="5" fill="none" stroke="currentColor" stroke-width="3" style="color:var(--cobalt)"/><path d="M24 22h24M24 31h24M24 40h14" stroke="var(--line)" stroke-width="3" stroke-linecap="round"/><circle cx="52" cy="54" r="13" fill="var(--cobalt)"/><path d="M52 60V48m-5 5 5-5 5 5" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg viewBox="0 0 72 72" aria-hidden="true"><rect x="14" y="6" width="44" height="58" rx="6" fill="var(--cobalt-soft)" stroke="var(--cobalt)" stroke-width="3"/><path d="M24 22h24M24 31h24M24 40h14" stroke="var(--cobalt)" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/><circle cx="52" cy="54" r="13" fill="var(--cobalt)"/><path d="M52 60V48m-5 5 5-5 5 5" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <b>Faturayı yükle</b>
-        <span class="muted">PDF veya fotoğraf · dokunun ya da sürükleyip bırakın</span>
+        <span class="muted">PDF veya fotoğraf<span class="desk"> · tıklayın ya da sürükleyip bırakın</span></span>
         <input type="file" id="file" accept="application/pdf,image/*">
       </label>
-      <div class="row" style="margin-top:16px">
+      <div class="picks">
+        <label class="btn" for="cam">${ICON.camera}Fotoğraf çek<input type="file" id="cam" accept="image/*" capture="environment"></label>
+        <label class="btn ghost" for="file2">${ICON.file}Dosya seç<input type="file" id="file2" accept="application/pdf,image/*"></label>
+      </div>
+      <div class="samples">
         <span class="muted small">Örnekle dene:</span>
         ${X.SAMPLES.map((s, i) => `<button class="ghost sm" data-sample="${i}">${esc(s.title)}</button>`).join('')}
-        <span class="spacer"></span><button class="ghost sm" id="manual">Faturasız, elle gir</button>
+        <button class="ghost sm" id="manual">Faturasız, elle gir</button>
       </div>
-      <div class="note" style="margin-top:22px">Sıfır araçta poliçe, ruhsat çıkmadan fatura bilgileriyle kesilir. Plaka yerine il kodu yazılır; ruhsat gelince <b>Poliçelerim</b>'den plakayı girersiniz.</div>`;
+      <div class="note" style="margin-top:20px">Sıfır araçta poliçe ruhsat çıkmadan fatura bilgileriyle kesilir. Plaka yerine il kodu yazılır; ruhsat gelince <b>Poliçelerim</b>'den plakayı girersiniz.</div>`;
     return {
       html, bind() {
         const drop = document.getElementById('drop'), file = document.getElementById('file');
         file.onchange = () => { if (file.files[0]) handleFile(file.files[0]); };
+        ['cam', 'file2'].forEach(id => { const el = document.getElementById(id); el.onchange = () => { if (el.files[0]) handleFile(el.files[0]); }; });
         ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
         ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
         drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) handleFile(f); });
@@ -314,14 +373,18 @@
       ${doc.isImage || doc.scanned ? `<details open class="card"><summary class="small" style="cursor:pointer;font-weight:600">Belgeyi göster</summary><img class="photo" style="margin-top:10px" src="${esc(doc.thumb)}" alt="Yüklenen belge"></details>` : ''}` : '';
 
     const html = `
+      ${steps(2)}
       <div class="head"><div><h1>Bilgileri kontrol edin</h1><p>${doc ? 'Sarı alanlar faturada bulunamadı.' : 'Fatura bilgilerini girin.'}</p></div>${doc ? '' : '<button class="ghost sm" id="change">Fatura yükle</button>'}</div>
       ${docStrip}
-      <form id="cform" class="card" novalidate>
-        <div class="grid">
-          ${FIELDS.map(fieldHtml).join('')}
+      <form id="cform" novalidate>
+        <div class="card"><div class="sec">${ICON.user}<h2>Sigortalı</h2></div><div class="grid">
+          ${FIELDS.filter(f => f.k.startsWith('insured.')).map(fieldHtml).join('')}
+        </div></div>
+        <div class="card"><div class="sec">${ICON.moto}<h2>Motosiklet</h2></div><div class="grid">
+          ${FIELDS.filter(f => f.k.startsWith('vehicle.')).map(fieldHtml).join('')}
           <div class="f full" data-f="vehicle.usage"><label>Kullanım tarzı</label>
             <div class="seg" role="group" aria-label="Kullanım tarzı">${Object.keys(P.USAGE).map(k => `<button type="button" data-usage="${k}" aria-pressed="${d.data.vehicle.usage === k}">${esc(P.USAGE[k])}${k === 'ticari' ? ' (kurye vb.)' : ''}</button>`).join('')}</div><div class="err"></div></div>
-        </div>
+        </div></div>
         <datalist id="brands">${I.BRANDS.map(b => `<option value="${esc(b)}">`).join('')}</datalist>
       </form>
       <section class="card" id="offer" aria-live="polite"></section>`;
@@ -376,20 +439,20 @@
         alt = r.offers.length > 1 && on ? `<div class="alt"><select id="alt-${p}" data-alt="${p}" aria-label="${esc(prodName(p))} için şirket">${r.offers.map(x => `<option value="${esc(x.insurerId)}"${x.insurerId === o.insurerId ? ' selected' : ''}>${esc(x.insurerName)} · ${esc(moneyText(x.gross))}</option>`).join('')}</select></div>` : '';
       }
       const sub = p === 'trafik' ? 'Zorunlu' : p === 'kasko' ? 'Fatura bedeli üzerinden' : `${moneyText(state.tariff.ferdi.teminat)} vefat / sakatlık`;
-      return `<div class="prod${on ? '' : ' off'}">
-        <input type="checkbox" id="pr-${p}" data-prod="${p}"${on ? ' checked' : ''}>
+      return `<div class="prod${on ? ' on' : ' off'}">
+        <input type="checkbox" class="switch" role="switch" id="pr-${p}" data-prod="${p}"${on ? ' checked' : ''} aria-label="${esc(prodName(p))}">
         <label for="pr-${p}" style="margin:0;cursor:pointer"><span class="name">${esc(prodName(p))}</span><br><span class="who2">${esc(sub)}</span></label>
         ${price || '<div></div>'}
         ${need ? `<div class="need">${esc(need)}</div>` : ''}${alt}
         ${p === 'ferdi' && on ? `<label class="check alt small"><input type="checkbox" id="ferdi2"${d.ferdiKisi === 2 ? ' checked' : ''}> Yolcu da dahil</label>` : ''}
       </div>`;
     }).join('');
-    box.innerHTML = `<h2>Teklif</h2>
-      <p class="basamak">Hasarsızlık basamağı <b>${q.basamak.basamak}</b> · ${esc(q.basamak.source)}</p>
+    box.innerHTML = `<div class="sec">${ICON.offer}<h2>Teklif</h2></div>
+      <p class="basamak">Hasarsızlık basamağı <b>${q.basamak.basamak}</b><span>${esc(q.basamak.source)}</span></p>
       ${rows}
       <div class="paybar">
-        <div class="total"><span>Toplam<br><span class="small muted">BSMV dahil, 1 yıllık</span></span><b>${esc(moneyText(total))}</b></div>
-        <label class="check"><input type="checkbox" id="paid"${d.paid ? ' checked' : ''}> Ödeme alındı</label>
+        <div class="top"><div class="total"><small>Toplam · BSMV dahil, 1 yıl</small><b>${esc(moneyText(total))}</b></div>
+        <label class="check"><input type="checkbox" id="paid"${d.paid ? ' checked' : ''}> Ödeme alındı</label></div>
         <button class="big" id="issue" type="button">Poliçeyi kes</button>
         <div class="small" id="issue-err" style="color:var(--red);margin-top:6px"></div>
       </div>`;
@@ -445,7 +508,8 @@
     const pols = S.salePolicies(state, sl);
     return {
       html: `
-      <div class="done"><h1>Poliçeler kesildi</h1><p style="margin-top:6px">${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · ${esc(sl.vehicle.plateCode)} il kodu</p>
+      ${steps(3)}
+      <div class="done"><div class="tick">${ICON.check}</div><h1>Poliçeler kesildi</h1><p style="margin-top:6px">${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · ${esc(sl.vehicle.plateCode)} il kodu</p>
         <div class="items" style="margin-top:14px">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${esc(p.no)}</div></div><div class="act"><b class="money">${esc(moneyText(p.gross))}</b></div></div>`).join('')}</div>
         <div class="row" style="margin-top:16px"><a class="btn" href="#belge-${esc(sl.id)}">Poliçeleri yazdır</a><button class="ghost" id="again">Yeni poliçe</button></div>
       </div>
@@ -486,7 +550,7 @@
     const html = `
       <div class="head"><div><h1>${isAgency() ? 'Dosyalar' : 'Poliçelerim'}</h1></div>${isAgency() ? '' : '<a class="btn" href="#yeni">Yeni poliçe</a>'}</div>
       <div class="tabs" role="group">${tabs.map(t => `<button data-tab="${t[0]}" aria-pressed="${listTab === t[0]}">${esc(t[1])} (${all.filter(t[2]).length})</button>`).join('')}</div>
-      <div class="row" style="margin-bottom:14px"><input id="q" style="flex:2 1 220px" placeholder="Ara: isim, şasi, plaka" value="${esc(listQ)}" aria-label="Ara">
+      <div class="row" style="margin-bottom:14px"><div class="search">${ICON.search}<input id="q" type="search" placeholder="Ara: isim, şasi, plaka" value="${esc(listQ)}" aria-label="Ara"></div>
         ${isAgency() ? `<select id="qd" style="flex:1 1 180px" aria-label="Bayi"><option value="">Tüm bayiler</option>${state.dealers.map(d => `<option value="${esc(d.id)}"${listDealer === d.id ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select>` : ''}</div>
       <div class="items">${list.map(saleItem).join('') || '<div class="card empty">Kayıt yok.</div>'}</div>`;
     return {
@@ -577,7 +641,7 @@
     const html = `
       <div class="head"><div><h1>Ruhsat kontrolü</h1><p>${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)}</p></div></div>
       <div class="card"><div class="f" data-f="plate"><label for="plate">Ruhsattaki plaka</label>
-        <input id="plate" value="${esc(rForm.plate)}" placeholder="${esc(sl.vehicle.plateCode)} ABC 123" autocomplete="off" style="text-transform:uppercase;font-size:22px;font-weight:600"><div class="err"></div></div></div>
+        <div class="plate-wrap"><input id="plate" class="plate-in" value="${esc(rForm.plate)}" placeholder="${esc(sl.vehicle.plateCode)} ABC 123" autocomplete="off" autocapitalize="characters" spellcheck="false"></div><div class="err"></div></div></div>
       <div class="card"><h2>Poliçedeki bilgiler ruhsatla aynı mı?</h2>
         ${S.CHECK_FIELDS.map(fd => {
           const it = rForm.items[fd.key] || {};
@@ -632,7 +696,7 @@
     }[p.product]);
     const docs = S.salePolicies(state, sl).map(p => `
       <article class="doc"><div class="doc-top"><div><h1>${esc(prodName(p.product))} poliçesi</h1><div>${esc(p.no)} · ${esc(p.insurerName)}</div></div>
-        <div style="text-align:right;font-size:13px"><b>Moto Sigorta Demo Acentesi</b><br>Örnek belge, geçerli değildir</div></div>
+        <div style="text-align:right;font-size:13px"><b>MotoSigortam Demo Acentesi</b><br>Örnek belge, geçerli değildir</div></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:14px 24px">
           <div><h3>Sigortalı</h3><dl class="dl"><dt>${ins.type === 'kurumsal' ? 'Unvan' : 'Ad soyad'}</dt><dd>${esc(ins.name)}</dd><dt>${ins.type === 'kurumsal' ? 'Vergi no' : 'T.C. kimlik'}</dt><dd>${esc(maskId(ins.idNo))}</dd><dt>Telefon</dt><dd>${esc(phoneTr(ins.phone))}</dd></dl></div>
           <div><h3>Motosiklet</h3><dl class="dl"><dt>Plaka</dt><dd>${esc(plateText(v))}</dd><dt>Araç</dt><dd>${esc(v.brand)} ${esc(v.model)} (${esc(v.year)})</dd><dt>Şasi no</dt><dd>${esc(v.vin)}</dd><dt>Motor no</dt><dd>${esc(v.engineNo)}</dd><dt>Kullanım</dt><dd>${esc(P.USAGE[v.usage])}</dd></dl></div>
@@ -752,12 +816,15 @@
     try { state = S.load(); } catch (e) { state = null; }
     if (!state) { state = seed(); persist(); }
     try { const u = localStorage.getItem('motor-sigorta-demo-user'); if (u && S.user(state, u)) me = u; } catch (e) { /* yok */ }
-    whoSel.onchange = () => {
-      me = whoSel.value;
-      try { localStorage.setItem('motor-sigorta-demo-user', me); } catch (e) { /* yok */ }
-      draft = null; rForm = null; listTab = 'bekleyen'; listQ = ''; listDealer = '';
-      toast(`${meUser().name} olarak devam`);
-      go(isAgency() ? 'isler' : 'yeni');
+    const sheet = document.getElementById('sheet');
+    document.getElementById('me-btn').onclick = openSheet;
+    document.getElementById('sheet-close').onclick = () => sheet.close();
+    sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
+    document.getElementById('sheet-reset').onclick = async () => {
+      sheet.close();
+      if (!await ask({ title: 'Demo verisi sıfırlansın mı?', body: '<p>Tüm dosyalar ve ayarlar silinir, örnek kayıtlar yeniden yüklenir.</p>', ok: 'Sıfırla', danger: true })) return;
+      try { S.reset(); } catch (e) { /* depolama yok */ }
+      state = seed(); draft = null; persist(); toast('Demo verisi sıfırlandı'); render();
     };
     window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
     render();
