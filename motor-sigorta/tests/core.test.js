@@ -263,3 +263,17 @@ test('kartla ödeme: tutar toplam prim, yalnız son 4 hane saklanır, ret ve hat
   assert.ok(!json.includes('4242424242424242') && !json.includes('4242 4242 4242 4242'));
   assert.ok(!/"cvv"/.test(json));
 });
+
+test('bayi kazancı: komisyonun bayi payı, poliçeye yazılır, iptalde düşer', () => {
+  const s = S.newState();
+  const sl = S.issueSale(s, form(), 'u2', TODAY, NOW);
+  const pols = S.salePolicies(s, sl);
+  pols.forEach(p => assert.equal(p.dealerCommission, P.round2(p.commission * 40 / 100)));
+  const sum = P.round2(pols.reduce((a, p) => a + p.dealerCommission, 0));
+  assert.equal(S.saleEarning(s, sl), sum);
+  assert.equal(S.dealerEarning(s, 'd1', 1000), 400);
+  assert.equal(S.dealerEarning(s, 'd2', 1000), 350);
+  const rep = S.report(s, S.user(s, 'u2'), TODAY, TODAY);
+  assert.equal(rep.length, 1);
+  assert.equal(rep[0].dealerCommission, sum);
+});

@@ -192,7 +192,7 @@
         saleId: sl.id, dealerId: d.id, product: o.product, insurerId: o.insurerId, insurerName: o.insurerName,
         vehicleVin: sl.vehicle.vin, start: start, end: end,
         net: o.net, tax: o.tax, gross: o.gross, commissionRate: o.commissionRate, commission: o.commission,
-        dealerShare: d.share, dealerCommission: P.round2(o.commission * d.share / 100),
+        dealerShare: d.share, dealerCommission: dealerEarning(s, d.id, o.commission),
         status: 'aktif', issuedBy: u.id, issuedAt: nowIso
       };
       s.policies.unshift(p);
@@ -201,6 +201,18 @@
     s.sales.unshift(sl);
     addLog(s, u, 'Poliçe kesti', sl.no, nowIso);
     return sl;
+  }
+
+  /* Bayinin bir poliçeden kazancı: acente komisyonunun bayi payı kadarı. */
+  function dealerEarning(s, dealerId, commission) {
+    var d = dealer(s, dealerId);
+    return d ? P.round2(Number(commission || 0) * Number(d.share || 0) / 100) : 0;
+  }
+
+  function saleEarning(s, sl) {
+    return P.round2(salePolicies(s, sl).reduce(function (a, p) {
+      return a + (p.status === 'aktif' ? p.dealerCommission : p.dealerCommission - ((p.cancel && p.cancel.dealerCommissionReturn) || 0));
+    }, 0));
   }
 
   function saleTotal(s, sl) {
@@ -375,7 +387,7 @@
   var api = {
     STATUS: STATUS, CHECK_FIELDS: CHECK_FIELDS, PLATE_LATE_DAYS: PLATE_LATE_DAYS,
     newState: newState, user: user, dealer: dealer, sale: sale, policy: policy, salePolicies: salePolicies,
-    sbmBasamak: sbmBasamak, quote: quote, duplicateFor: duplicateFor, checkSale: checkSale, issueSale: issueSale, DECLINE_CARD: DECLINE_CARD, saleTotal: saleTotal,
+    sbmBasamak: sbmBasamak, quote: quote, duplicateFor: duplicateFor, checkSale: checkSale, issueSale: issueSale, DECLINE_CARD: DECLINE_CARD, saleTotal: saleTotal, dealerEarning: dealerEarning, saleEarning: saleEarning,
     registerPlate: registerPlate, resolveCorrection: resolveCorrection, cancelPolicy: cancelPolicy,
     visibleSales: visibleSales, daysWaiting: daysWaiting, report: report,
     updateInsurer: updateInsurer, updateDealer: updateDealer,

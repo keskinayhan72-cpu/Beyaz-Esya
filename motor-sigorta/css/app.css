@@ -287,6 +287,31 @@ dialog::backdrop{background:rgba(5,10,30,.45)}
 .paid-line svg{width:22px;height:22px;flex:none}
 .paid-line small{display:block;font-weight:500;color:var(--mute)}
 #dlg{max-height:calc(100dvh - 16px);overflow:auto}
+/* Bayi kazancı */
+.earn{grid-column:2/-1;display:flex;align-items:center;gap:6px;font-size:14px;color:var(--ok);font-weight:600}
+.earn svg{width:18px;height:18px;flex:none}
+.earn b{font-weight:700}
+.earn.off{opacity:.5}
+.earn-tg{display:inline-flex;align-items:center;gap:6px;min-height:36px;font-size:13px;white-space:nowrap}
+.earn-tg svg{width:18px;height:18px}
+.earnbox{text-align:right;background:var(--ok-soft);color:var(--ok);border-radius:12px;padding:6px 12px}
+.earnbox small{display:block;font-size:12px;font-weight:600}
+.earnbox b{font:700 20px/1.2 "Space Grotesk",Inter,sans-serif;white-space:nowrap}
+.earn-banner{display:flex;align-items:center;justify-content:center;gap:12px;margin:14px auto 0;background:var(--ok-soft);color:var(--ok);border-radius:16px;padding:12px 18px;width:fit-content;max-width:100%;text-align:left}
+.earn-banner svg{width:30px;height:30px;flex:none}
+.earn-banner span{font-size:13px;font-weight:600}
+.earn-banner b{display:block;font:700 26px/1.1 "Space Grotesk",Inter,sans-serif}
+.earn-sub{color:var(--ok)!important;font-weight:600}
+.earn-stats{margin-bottom:16px}
+.earn-main{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#0d7a4a,#12a05f);color:#fff;border-radius:18px;padding:16px 18px;margin-bottom:10px}
+.earn-main>svg{width:34px;height:34px;flex:none}
+.earn-main span{flex:1;min-width:0}
+.earn-main small{display:block;font-size:13px;opacity:.9;font-weight:600}
+.earn-main b{display:block;font:700 30px/1.15 "Space Grotesk",Inter,sans-serif}
+.earn-main .earn-tg{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.35);color:#fff}
+.earn-stats .stat{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:0}
+.earn-stats .stat b{font-size:22px}
+@media (max-width:420px){.earn-main .earn-tg{font-size:0;gap:0;padding:0 10px}.earn-main .earn-tg svg{width:20px;height:20px}}
 @media (prefers-reduced-motion:reduce){#toast,.switch,.switch::before{transition:none}.spin{animation:none}}
 @media (max-width:560px){
   .grid{grid-template-columns:minmax(0,1fr)}

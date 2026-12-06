@@ -36,6 +36,14 @@ Testler (Node 20+): `npm test`
    `4242 4242 4242 4242` (ileri bir tarih, herhangi 3 hane), `4000 0000 0000 0002` reddedilir. Plaka yerine bayinin **il plaka kodu**
    (ör. 64) yazılır. Aynı şasiye yürürlükte aynı ürün varsa kesim engellenir.
 
+**Bayi kazancı** — Bayi, kestiği her poliçeden komisyon kazanır: acentenin şirketten aldığı komisyonun bayi payı
+kadarı (payı acente Ayarlar → Bayiler'den belirler, demoda %35–40). Plasiyer kazancı şuralarda görür:
+- Teklifte her ürünün altında "Kazancınız", alt çubukta seçili ürünlerin toplam kazancı; şirket listesinde her
+  şirketin fiyatı ve kazancı yan yana.
+- Kesimden sonra "Bu satıştan kazancınız"; Poliçelerim'in üstünde bu ayın ve toplam kazanç; her dosyada kazanç.
+- Müşteri ekranı görüyorsa **Kazancı gizle** ile tüm kazançlar tek dokunuşla gizlenir (tercih hatırlanır). Ödeme
+  penceresinde kazanç hiç gösterilmez. İptal edilen poliçede kullanılmayan günlerin kazancı düşülür.
+
 **Ruhsat gelince** — Poliçelerim → **Ruhsat geldi**: plakayı girin; şasi no, motor no ve ad-soyad / unvan için
 "Aynı / Farklı" seçin.
 - Hepsi aynıysa plaka **zeyilnameyle** tüm poliçelere hemen işlenir.

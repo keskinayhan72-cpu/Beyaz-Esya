@@ -24,6 +24,9 @@
     search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
     check: svg('<path d="m5 12 5 5 9-10"/>'),
     card: svg('<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>'),
+    eye: svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+    eyeOff: svg('<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
+    coin: svg('<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2A3 3 0 0 0 12 8c-1.7 0-3 .9-3 2s1.3 1.7 3 2 3 .9 3 2-1.3 2-3 2a3 3 0 0 1-2.8-1.2M12 6v2M12 16v2"/>'),
     lock: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>')
   };
   const CANCEL_REASONS = ['Araç satışı iptal edildi', 'Müşteri vazgeçti', 'Hatalı düzenleme', 'Araç başka şirkette sigortalandı', 'Diğer'];
@@ -426,7 +429,9 @@
     if (!box) return;
     const d = draft;
     const q = S.quote(state, { insured: d.data.insured, vehicle: d.data.vehicle, products: P.PRODUCT_ORDER, ferdiKisi: d.ferdiKisi });
-    let total = 0;
+    let total = 0, earnTotal = 0;
+    const dealerId = meUser().dealerId, share = dealerOf(dealerId).share || 0;
+    const earnOf = o => S.dealerEarning(state, dealerId, o.commission);
     const rows = P.PRODUCT_ORDER.map(p => {
       const on = d.products.includes(p);
       const r = q.offers[p];
@@ -436,9 +441,10 @@
       else {
         if (!r.offers.some(o => o.insurerId === d.selection[p])) d.selection[p] = r.offers[0].insurerId;
         const o = r.offers.find(x => x.insurerId === d.selection[p]);
-        if (on) total += o.gross;
+        if (on) { total += o.gross; earnTotal += earnOf(o); }
         price = `<div class="price">${money(o.gross)}<small>${esc(o.insurerName)}</small></div>`;
-        alt = r.offers.length > 1 && on ? `<div class="alt"><select id="alt-${p}" data-alt="${p}" aria-label="${esc(prodName(p))} için şirket">${r.offers.map(x => `<option value="${esc(x.insurerId)}"${x.insurerId === o.insurerId ? ' selected' : ''}>${esc(x.insurerName)} · ${esc(moneyText(x.gross))}</option>`).join('')}</select></div>` : '';
+        if (!hideEarn) price += `<div class="earn${on ? '' : ' off'}">${ICON.coin}Kazancınız <b>${esc(moneyText(earnOf(o)))}</b></div>`;
+        alt = r.offers.length > 1 && on ? `<div class="alt"><select id="alt-${p}" data-alt="${p}" aria-label="${esc(prodName(p))} için şirket">${r.offers.map(x => `<option value="${esc(x.insurerId)}"${x.insurerId === o.insurerId ? ' selected' : ''}>${esc(x.insurerName)} · ${esc(moneyText(x.gross))}${hideEarn ? '' : ` · kazanç ${esc(moneyText(earnOf(x)))}`}</option>`).join('')}</select></div>` : '';
       }
       const sub = p === 'trafik' ? 'Zorunlu' : p === 'kasko' ? 'Fatura bedeli üzerinden' : `${moneyText(state.tariff.ferdi.teminat)} vefat / sakatlık`;
       return `<div class="prod${on ? ' on' : ' off'}">
@@ -449,12 +455,12 @@
         ${p === 'ferdi' && on ? `<label class="check alt small"><input type="checkbox" id="ferdi2"${d.ferdiKisi === 2 ? ' checked' : ''}> Yolcu da dahil</label>` : ''}
       </div>`;
     }).join('');
-    box.innerHTML = `<div class="sec">${ICON.offer}<h2>Teklif</h2></div>
+    box.innerHTML = `<div class="sec">${ICON.offer}<h2>Teklif</h2><span class="spacer"></span>${earnToggle()}</div>
       <p class="basamak">Hasarsızlık basamağı <b>${q.basamak.basamak}</b><span>${esc(q.basamak.source)}</span></p>
       ${rows}
       <div class="paybar">
         <div class="top"><div class="total"><small>Toplam · BSMV dahil, 1 yıl</small><b>${esc(moneyText(total))}</b></div>
-        <span class="paynote">${ICON.card}Kartla ödeme</span></div>
+        ${hideEarn ? `<span class="paynote">${ICON.card}Kartla ödeme</span>` : `<div class="earnbox"><small>Kazancınız · %${esc(share)} pay</small><b>${esc(moneyText(earnTotal))}</b></div>`}</div>
         <button class="big" id="issue" type="button">${ICON.lock}Ödeme al ve poliçeyi kes</button>
         <div class="small" id="issue-err" style="color:var(--red);margin-top:6px"></div>
       </div>`;
@@ -468,6 +474,9 @@
     const f2 = document.getElementById('ferdi2');
     if (f2) f2.onchange = () => { draft.ferdiKisi = f2.checked ? 2 : 1; renderOffer(); };
     document.getElementById('issue').onclick = issue;
+    box.querySelectorAll('[data-earn-tg]').forEach(b => {
+      b.onclick = () => { hideEarn = !hideEarn; try { localStorage.setItem('motosigortam-kazanc-gizli', hideEarn ? '1' : '0'); } catch (e) { /* yok */ } renderOffer(); };
+    });
   }
 
   function showErrors(fields) {
@@ -599,11 +608,13 @@
       ${steps(3)}
       <div class="done"><div class="tick">${ICON.check}</div><h1>Poliçeler kesildi</h1><p style="margin-top:6px">${esc(sl.insured.name)} · ${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · ${esc(sl.vehicle.plateCode)} il kodu</p>
         ${sl.payment ? `<p class="paid-line">${ICON.card}<span>Ödeme alındı: ${esc(payText(sl.payment))}<small>${esc(sl.payment.ref)}</small></span></p>` : ''}
-        <div class="items" style="margin-top:14px">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${esc(p.no)}</div></div><div class="act"><b class="money">${esc(moneyText(p.gross))}</b></div></div>`).join('')}</div>
+        ${hideEarn ? '' : `<div class="earn-banner">${ICON.coin}<span>Bu satıştan kazancınız<b>${esc(moneyText(S.saleEarning(state, sl)))}</b></span></div>`}
+        <div class="items" style="margin-top:14px">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${esc(p.no)}</div>${hideEarn ? '' : `<div class="sub earn-sub">Kazancınız ${esc(moneyText(p.dealerCommission))}</div>`}</div><div class="act"><b class="money">${esc(moneyText(p.gross))}</b></div></div>`).join('')}</div>
         <div class="row" style="margin-top:16px"><a class="btn" href="#belge-${esc(sl.id)}">Poliçeleri yazdır</a><button class="ghost" id="again">Yeni poliçe</button></div>
+        <div style="margin-top:10px">${earnToggle()}</div>
       </div>
       <div class="note"><b>Ruhsat gelince:</b> Poliçelerim'den bu dosyayı açıp plakayı girin; şasi no, motor no ve ad-soyadı ruhsatla karşılaştırın. Farklılık varsa acente düzeltir.</div>`,
-      bind() { document.getElementById('again').onclick = () => { draft = null; render(); }; }
+      bind() { document.getElementById('again').onclick = () => { draft = null; render(); }; bindEarnToggle(); }
     };
   }
 
@@ -612,13 +623,30 @@
      ========================================================= */
   let listTab = 'bekleyen', listQ = '', listDealer = '';
 
+  /* Bayi kazancı: plasiyer görür; müşteri yanındayken tek dokunuşla gizlenir. */
+  let hideEarn = false;
+  try { hideEarn = localStorage.getItem('motosigortam-kazanc-gizli') === '1'; } catch (e) { /* yok */ }
+  function earnToggle() {
+    return `<button type="button" class="ghost sm earn-tg" data-earn-tg aria-pressed="${hideEarn}">${hideEarn ? ICON.eye + 'Kazancı göster' : ICON.eyeOff + 'Kazancı gizle'}</button>`;
+  }
+  function bindEarnToggle(after) {
+    view.querySelectorAll('[data-earn-tg]').forEach(b => {
+      b.onclick = () => {
+        hideEarn = !hideEarn;
+        try { localStorage.setItem('motosigortam-kazanc-gizli', hideEarn ? '1' : '0'); } catch (e) { /* yok */ }
+        if (after) after(); else render();
+      };
+    });
+  }
+  const earnText = n => hideEarn ? '••••' : moneyText(n);
+
   function saleItem(sl) {
     const waitDays = S.daysWaiting(sl, today());
     const late = sl.status === 'plaka_bekliyor' && waitDays > S.PLATE_LATE_DAYS;
     return `<div class="item" data-go="dosya-${esc(sl.id)}" style="cursor:pointer">
       <div><b><a href="#dosya-${esc(sl.id)}" style="color:inherit;text-decoration:none">${esc(sl.insured.name)}</a></b>
         <div class="sub">${esc(sl.vehicle.brand)} ${esc(sl.vehicle.model)} · <span class="nowrap">${esc(plateText(sl.vehicle))}</span></div>
-        <div class="sub">${esc(dateTr(localDay(sl.createdAt)))}${isAgency() ? ' · ' + esc(dealerOf(sl.dealerId).name) : ''} · ${money(S.saleTotal(state, sl))}</div></div>
+        <div class="sub">${esc(dateTr(localDay(sl.createdAt)))}${isAgency() ? ' · ' + esc(dealerOf(sl.dealerId).name) : ''} · ${money(S.saleTotal(state, sl))}${hideEarn ? '' : ` · <span class="earn-sub">kazanç ${esc(moneyText(S.saleEarning(state, sl)))}</span>`}</div></div>
       <div class="act">${late ? chip('late', `${waitDays} gündür plaka yok`) : chip(sl.status)}
         ${sl.status === 'plaka_bekliyor' ? `<button class="sm" data-plate="${esc(sl.id)}">Ruhsat geldi</button>` : ''}</div>
     </div>`;
@@ -627,6 +655,17 @@
   function bindItems() {
     view.querySelectorAll('[data-go]').forEach(el => { el.onclick = e => { if (e.target.closest('button')) return; go(el.dataset.go); }; });
     view.querySelectorAll('[data-plate]').forEach(b => { b.onclick = () => go('ruhsat-' + b.dataset.plate); });
+  }
+
+  function earnStats() {
+    const t = today(), month = t.slice(0, 7);
+    const r = S.report(state, meUser(), month + '-01', t)[0] || { dealerCommission: 0, policies: 0, waitingPlate: 0 };
+    const all = S.report(state, meUser(), '', t)[0] || { dealerCommission: 0 };
+    const monthName = new Date(t + 'T12:00:00').toLocaleDateString('tr-TR', { month: 'long' });
+    return `<div class="earn-stats">
+      <div class="earn-main">${ICON.coin}<span><small>${esc(monthName)} kazancınız</small><b>${esc(earnText(r.dealerCommission))}</b><small>Toplam: ${esc(earnText(all.dealerCommission))}</small></span>${earnToggle()}</div>
+      <div class="stat"><div><b>${r.policies}</b><span>Bu ay poliçe</span></div><div><b>${r.waitingPlate}</b><span>Plaka bekleyen</span></div></div>
+    </div>`;
   }
 
   function viewSales() {
@@ -638,6 +677,7 @@
       && (!needle || [x.no, x.insured.name, x.insured.idNo, x.vehicle.vin, x.vehicle.plate, x.vehicle.brand + ' ' + x.vehicle.model].join(' ').toLocaleLowerCase('tr').includes(needle)));
     const html = `
       <div class="head"><div><h1>${isAgency() ? 'Dosyalar' : 'Poliçelerim'}</h1></div>${isAgency() ? '' : '<a class="btn" href="#yeni">Yeni poliçe</a>'}</div>
+      ${isAgency() ? '' : earnStats()}
       <div class="tabs" role="group">${tabs.map(t => `<button data-tab="${t[0]}" aria-pressed="${listTab === t[0]}">${esc(t[1])} (${all.filter(t[2]).length})</button>`).join('')}</div>
       <div class="row" style="margin-bottom:14px"><div class="search">${ICON.search}<input id="q" type="search" placeholder="Ara: isim, şasi, plaka" value="${esc(listQ)}" aria-label="Ara"></div>
         ${isAgency() ? `<select id="qd" style="flex:1 1 180px" aria-label="Bayi"><option value="">Tüm bayiler</option>${state.dealers.map(d => `<option value="${esc(d.id)}"${listDealer === d.id ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select>` : ''}</div>
@@ -645,6 +685,7 @@
     return {
       html, bind() {
         bindItems();
+        bindEarnToggle();
         view.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { listTab = b.dataset.tab; render(); }; });
         const q = document.getElementById('q');
         q.oninput = () => { listQ = q.value; render(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
@@ -680,6 +721,7 @@
         <dt>Telefon</dt><dd class="nowrap">${esc(phoneTr(ins.phone))}</dd><dt>Basamak</dt><dd>${esc(sl.basamak)} · ${esc(sl.basamakSource)}</dd>${sl.payment ? `<dt>Ödeme</dt><dd>${esc(payText(sl.payment))}<br><span class="small muted">${esc(sl.payment.ref)}</span></dd>` : ''}</dl></div>
       <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Poliçeler</h2><span class="spacer"></span><a class="btn ghost sm" href="#belge-${esc(sl.id)}">Yazdır</a></div>
         <div class="items">${pols.map(p => `<div class="item"><div><b>${esc(prodName(p.product))}</b><div class="sub">${esc(p.insurerName)} · ${esc(p.no)}</div>
+          ${hideEarn ? '' : `<div class="sub earn-sub">${agency ? 'Bayi payı' : 'Kazancınız'} ${esc(moneyText(p.dealerCommission))}${p.cancel ? ` · iptal kesintisi ${esc(moneyText(p.cancel.dealerCommissionReturn))}` : ''}</div>`}
           <div class="sub">${esc(dateTr(p.start))} – ${esc(dateTr(p.end))}${p.cancel ? ` · iptal ${esc(dateTr(p.cancel.date))}, iade ${esc(moneyText(p.cancel.refund))}` : ''}</div></div>
           <div class="act"><b class="money">${esc(moneyText(p.gross))}</b>${chip(p.status)}${agency && p.status === 'aktif' ? `<button class="ghost sm" data-cancel="${esc(p.id)}">İptal</button>` : ''}</div></div>`).join('')}</div></div>
       ${sl.endorsements.length ? `<div class="card"><h2>Zeyilnameler</h2>${sl.endorsements.map(z => `<p><b>${z.no}. ${esc(z.type)}</b> <span class="small muted">${esc(dateTr(localDay(z.at)))} · ${esc(z.by)} · tüm poliçelere işlendi</span></p><ul class="diff" style="margin:6px 0 12px;padding-left:18px">${z.changes.map(c => `<li>${esc(c.label)}: <s>${esc(c.old)}</s> → <ins>${esc(c.value)}</ins></li>`).join('')}</ul>`).join('')}</div>` : ''}
